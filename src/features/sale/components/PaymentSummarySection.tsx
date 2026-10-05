@@ -9,6 +9,9 @@ interface PaymentSummarySectionProps {
   grossProfit: number;
   maximumDiscount: number;
   isSubmitting: boolean;
+
+  onDraftPDF: () => void;
+  isGeneratingDraft: boolean;
 }
 
 export default function PaymentSummarySection({
@@ -18,6 +21,8 @@ export default function PaymentSummarySection({
   grossProfit,
   maximumDiscount,
   isSubmitting,
+  onDraftPDF,
+  isGeneratingDraft,
 }: PaymentSummarySectionProps) {
   const { register } = useFormContext();
 
@@ -42,9 +47,7 @@ export default function PaymentSummarySection({
 
         <span
           className={`font-semibold ${
-            grossProfit < 0
-              ? "text-red-600"
-              : "text-green-600"
+            grossProfit < 0 ? "text-red-600" : "text-green-600"
           }`}
         >
           BDT {grossProfit.toLocaleString()}
@@ -66,7 +69,6 @@ export default function PaymentSummarySection({
           className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-700"
         />
 
-        {/* Maximum discount information */}
         <p className="text-xs text-gray-500 mt-1">
           Maximum discount:{" "}
           <span className="font-semibold text-gray-700">
@@ -74,7 +76,6 @@ export default function PaymentSummarySection({
           </span>
         </p>
 
-        {/* Loss warning */}
         {grossProfit < 0 && (
           <p className="text-xs text-red-600 font-medium mt-2">
             ⚠ This discount will result in a loss.
@@ -86,9 +87,7 @@ export default function PaymentSummarySection({
       <div className="flex justify-between text-base font-bold text-gray-900 pt-2 border-t">
         <span>Total</span>
 
-        <span>
-          BDT {totalAmount.toLocaleString()}
-        </span>
+        <span>BDT {totalAmount.toLocaleString()}</span>
       </div>
 
       {/* Paid Amount */}
@@ -109,9 +108,7 @@ export default function PaymentSummarySection({
 
       {/* Due */}
       <div className="flex justify-between items-center bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
-        <span className="text-sm font-medium text-amber-900">
-          Due
-        </span>
+        <span className="text-sm font-medium text-amber-900">Due</span>
 
         <span className="font-bold text-amber-900 bg-amber-200 px-2 py-0.5 rounded text-sm">
           BDT {dueAmount.toLocaleString()}
@@ -137,17 +134,23 @@ export default function PaymentSummarySection({
         </div>
       )}
 
+      {/* Draft PDF */}
+      <button
+        type="button"
+        onClick={onDraftPDF}
+        disabled={isGeneratingDraft || isSubmitting}
+        className="w-full bg-white border border-slate-300 text-slate-800 py-2.5 rounded-lg font-medium hover:bg-slate-50 transition disabled:opacity-50 mt-4 cursor-pointer"
+      >
+        {isGeneratingDraft ? "Preparing draft..." : "Download Draft PDF"}
+      </button>
+
       {/* Submit */}
       <button
         type="submit"
-        disabled={
-          isSubmitting || grossProfit < 0
-        }
-        className="w-full bg-slate-900 text-white py-2.5 rounded-lg font-medium hover:bg-slate-800 transition disabled:opacity-50 mt-4 cursor-pointer"
+        disabled={isSubmitting || grossProfit < 0}
+        className="w-full bg-slate-900 text-white py-2.5 rounded-lg font-medium hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
       >
-        {isSubmitting
-          ? "Processing sale..."
-          : "Create sale & Print"}
+        {isSubmitting ? "Processing sale..." : "Create sale & Print"}
       </button>
     </div>
   );
