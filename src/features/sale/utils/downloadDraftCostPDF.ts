@@ -358,22 +358,22 @@ export const downloadDraftPDF = async ({
     /*
      * Footer
      */
-    if (receiptFooter) {
-      const footer = document.createElement("div");
+    // if (receiptFooter) {
+    //   const footer = document.createElement("div");
 
-      Object.assign(footer.style, {
-        textAlign: "center",
-        marginTop: "12px",
-        paddingTop: "8px",
-        borderTop: "1px dashed #000000",
-        fontSize: "10px",
-        color: "#333333",
-      });
+    //   Object.assign(footer.style, {
+    //     textAlign: "center",
+    //     marginTop: "12px",
+    //     paddingTop: "8px",
+    //     borderTop: "1px dashed #000000",
+    //     fontSize: "10px",
+    //     color: "#333333",
+    //   });
 
-      footer.textContent = receiptFooter;
+    //   footer.textContent = receiptFooter;
 
-      receipt.appendChild(footer);
-    }
+    //   receipt.appendChild(footer);
+    // }
 
     pdfRoot.appendChild(receipt);
     document.body.appendChild(pdfRoot);
