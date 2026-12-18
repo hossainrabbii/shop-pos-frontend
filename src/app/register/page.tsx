@@ -53,7 +53,7 @@ export default function RegisterPage() {
       <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-bold text-slate-900">Create Account</h1>
-          <p className="text-sm text-slate-500 mt-1">Set up your Shop POS administrator profile</p>
+          <p className="text-sm text-slate-500 mt-1">Set up your Hisab Box administrator profile</p>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">

@@ -54,8 +54,8 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
       <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-slate-900">Shop POS System</h1>
-          <p className="text-sm text-slate-500 mt-1">Sign in to your account</p>
+          <h1 className="text-2xl font-bold text-slate-900">Hisab Box</h1>
+          <p className="text-sm text-slate-500 mt-1">Log in to your account</p>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
