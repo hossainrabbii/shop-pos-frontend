@@ -1,7 +1,11 @@
 "use client";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { ShoppingCart, Plus, Minus, Trash2 } from "lucide-react";
+import { z } from "zod";
 import { Product } from "@/features/sale/sale.type";
+import { createSaleValidation } from "@/features/sale/sale.validation";
+
+type SaleFormValues = z.infer<typeof createSaleValidation>;
 
 interface ProductItemsSectionProps {
   products: Product[];
@@ -12,7 +16,7 @@ export default function ProductItemsSection({
   products,
   isLoadingProducts,
 }: ProductItemsSectionProps) {
-  const { control, register, watch, setValue } = useFormContext();
+  const { control, register, watch, setValue } = useFormContext<SaleFormValues>();
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -21,7 +25,7 @@ export default function ProductItemsSection({
 
   const watchedItems = watch("items") || [];
   const selectedProductIds = watchedItems
-    .map((item: any) => item.productId)
+    .map((item) => item.productId)
     .filter(Boolean);
 
   return (
@@ -104,7 +108,7 @@ export default function ProductItemsSection({
 
               <div className="w-26">
                 <label className="block text-xs font-medium text-gray-500 mb-1">
-                  Qty
+                  Qty/KG/Ltr
                 </label>
                 <div className="flex items-center border border-gray-300 rounded-lg bg-white overflow-hidden">
                   <button

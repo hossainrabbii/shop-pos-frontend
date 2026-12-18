@@ -41,7 +41,8 @@ export default function LoginPage() {
       localStorage.setItem("user", JSON.stringify(user));
 
       toast.success("Login successful!");
-      router.push("/dashboard");
+      // router.push("/dashboard");
+      router.push("/me");
     } catch (error: any) {
       toast.error(error.response?.data?.message || "Invalid email or password");
     } finally {

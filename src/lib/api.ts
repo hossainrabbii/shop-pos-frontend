@@ -1,7 +1,8 @@
 import axios from "axios";
 
 export const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "https://pos-server-chi.vercel.app/api/v1",
+  // baseURL: process.env.NEXT_PUBLIC_API_URL || "https://pos-server-chi.vercel.app/api/v1",
+  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1",
   withCredentials: true,
   headers: {
     "Content-Type": "application/json",
@@ -69,7 +70,8 @@ api.interceptors.response.use(
         if (!refreshToken) throw new Error("No refresh token available");
 
         const res = await axios.post(
-          `${process.env.NEXT_PUBLIC_API_URL || "https://pos-server-chi.vercel.app/api/v1"}/auth/refresh-token`,
+          // `${process.env.NEXT_PUBLIC_API_URL || "https://pos-server-chi.vercel.app/api/v1"}/auth/refresh-token`,
+          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1"}/auth/refresh-token`,
           { refreshToken },
         );
 
@@ -95,4 +97,29 @@ api.interceptors.response.use(
 
     return Promise.reject(error);
   },
+);
+
+api.interceptors.request.use(
+  (config) => {
+    if (typeof window !== "undefined") {
+      const token = localStorage.getItem("accessToken");
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+
+      const activeShopId = localStorage.getItem("activeShopId");
+      const url = config.url ?? "";
+      const skipsShopHeader =
+        url.startsWith("/auth") ||
+        url === "/shops" ||
+        url === "/shops/my-shops" ||
+        url === "/shop-members/join-request";
+
+      if (activeShopId && !skipsShopHeader) {
+        config.headers["x-shop-id"] = activeShopId;
+      }
+    }
+    return config;
+  },
+  (error) => Promise.reject(error),
 );

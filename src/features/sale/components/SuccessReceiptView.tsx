@@ -1,9 +1,10 @@
 "use client";
 import { CheckCircle2 } from "lucide-react";
 import ThermalReceipt from "@/components/modules/sale/ThermalReceipt/ThermalReceiptProps";
+import type { ISale } from "../sale.type";
 
 interface SuccessReceiptViewProps {
-  receiptData: any;
+  receiptData: ISale;
   onReset: () => void;
 }
 
@@ -11,6 +12,18 @@ export default function SuccessReceiptView({
   receiptData,
   onReset,
 }: SuccessReceiptViewProps) {
+  if (!receiptData) {
+    return null;
+  }
+
+  const normalizedReceiptData = {
+    ...receiptData,
+    soldBy:
+      typeof receiptData.soldBy === "object" && receiptData.soldBy !== null
+        ? { name: receiptData.soldBy.name }
+        : undefined,
+  };
+
   return (
     <div className="max-w-4xl mx-auto p-6 bg-gray-50 min-h-screen flex flex-col items-center justify-center font-sans">
       <div className="mb-6 text-center space-y-2">
@@ -30,17 +43,19 @@ export default function SuccessReceiptView({
       </div>
 
       <div className="mb-6 shadow-md rounded-xl overflow-hidden bg-white p-4">
-        <ThermalReceipt receiptData={receiptData} />
+        <ThermalReceipt receiptData={normalizedReceiptData as any} />
       </div>
 
       <div className="flex gap-4 w-full max-w-md">
         <button
+          type="button"
           onClick={() => window.print()}
           className="flex-1 bg-slate-900 text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-800 transition cursor-pointer shadow-sm"
         >
           Print Receipt
         </button>
         <button
+          type="button"
           onClick={onReset}
           className="flex-1 bg-white border border-gray-300 text-gray-700 py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-100 transition cursor-pointer shadow-sm"
         >

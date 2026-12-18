@@ -6,7 +6,7 @@ import { Toaster } from "sonner";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Shop POS & Management System",
+  title: "HisabBox- ব্যবসার সকল হিসাব সহজেই",
   description: "Enterprise POS system for retail operations",
 };
 

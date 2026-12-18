@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   User,
   Phone,
@@ -12,13 +13,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { addSalePayment, getSingleSale } from "@/features/sale/sale.service";
+import type { ISale } from "@/features/sale/sale.type";
 
 type Props = {
   saleId: string;
 };
 
 export default function SaleDetailsClient({ saleId }: Props) {
-  const [sale, setSale] = useState<any>(null);
+  const router = useRouter();
+  const [activeShopId, setActiveShopId] = useState<string | null>(() =>
+    typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
+  );
+  const [sale, setSale] = useState<ISale | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Modal State
@@ -26,29 +32,69 @@ export default function SaleDetailsClient({ saleId }: Props) {
   const [paymentAmount, setPaymentAmount] = useState<number | "">("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadSale = async () => {
+  useEffect(() => {
+    const syncShopId = () => {
+      const currentShopId = localStorage.getItem("activeShopId");
+      if (!currentShopId) {
+        router.replace("/me");
+        return;
+      }
+      setActiveShopId(currentShopId);
+    };
+
+    syncShopId();
+    window.addEventListener("storage", syncShopId);
+    window.addEventListener("active-shop-changed", syncShopId);
+    return () => {
+      window.removeEventListener("storage", syncShopId);
+      window.removeEventListener("active-shop-changed", syncShopId);
+    };
+  }, [router]);
+
+  const handleApiError = useCallback(
+    (error: any, fallbackMessage: string) => {
+      const status = error?.response?.status;
+      const message =
+        error?.response?.data?.message || error?.message || fallbackMessage;
+
+      if (status === 403 && typeof window !== "undefined") {
+        localStorage.removeItem("activeShopId");
+        toast.error(message || "No active access to this shop");
+        router.replace("/me");
+        return;
+      }
+
+      toast.error(message);
+    },
+    [router],
+  );
+
+  const loadSale = useCallback(async () => {
+    if (!activeShopId || !saleId) return;
     try {
       setLoading(true);
       const response = await getSingleSale(saleId);
 
       const saleData = response?.data || response;
       setSale(saleData);
-      // Initialize modal amount default to total due
       if (saleData?.dueAmount) {
         setPaymentAmount(saleData.dueAmount);
+      } else {
+        setPaymentAmount("");
       }
     } catch (error) {
       console.error("Failed to load sale details:", error);
+      handleApiError(error, "Failed to load invoice details.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeShopId, saleId, handleApiError]);
 
   useEffect(() => {
-    if (saleId) {
+    if (activeShopId && saleId) {
       loadSale();
     }
-  }, [saleId]);
+  }, [activeShopId, saleId, loadSale]);
 
   const handleOpenModal = () => {
     if (sale?.dueAmount) {
@@ -76,7 +122,7 @@ export default function SaleDetailsClient({ saleId }: Props) {
       }
     } catch (err) {
       console.error("Error submitting payment:", err);
-      toast.error("An error occurred while processing the payment.");
+      handleApiError(err, "An error occurred while processing the payment.");
     } finally {
       setSubmitting(false);
     }
@@ -100,6 +146,8 @@ export default function SaleDetailsClient({ saleId }: Props) {
   }
 
   const isPaid = sale.dueAmount === 0;
+  const soldByName =
+    typeof sale.soldBy === "object" ? sale.soldBy?.name : undefined;
 
   return (
     <div className="p-6 space-y-6 bg-white min-h-screen text-slate-900 font-sans max-w-7xl mx-auto relative">
@@ -135,7 +183,7 @@ export default function SaleDetailsClient({ saleId }: Props) {
               })}
             </span>
             <span>·</span>
-            <span>Sold by {sale.soldBy?.name || "N/A"}</span>
+            <span>Sold by {soldByName || "N/A"}</span>
           </div>
         </div>
 
@@ -186,39 +234,43 @@ export default function SaleDetailsClient({ saleId }: Props) {
                   <tr className="border-b border-slate-100 bg-slate-50/50 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     <th className="p-4">Product</th>
                     <th className="p-4 text-right">Unit price</th>
-                    <th className="p-4 text-center">Qty</th>
+                    <th className="p-4 text-center">Qty/KG/Ltr</th>
                     <th className="p-4 text-right">Subtotal</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-800">
-                  {sale.items?.map((item: any, idx: number) => (
-                    <tr key={idx} className="hover:bg-slate-50/50 transition">
-                      <td className="p-4">
-                        <div className="font-bold text-slate-900">
-                          {item.product?.name}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
-                          <span>{item.product?.sku}</span>
-                          {item.warrantyMonths && (
-                            <span className="flex items-center gap-1">
-                              <span>•</span>
-                              <Shield className="w-3 h-3 text-slate-400" />
-                              {item.warrantyMonths} mo warranty
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-4 text-right font-medium text-slate-700">
-                        BDT {item.unitPrice?.toLocaleString()}
-                      </td>
-                      <td className="p-4 text-center font-semibold text-slate-900">
-                        {item.quantity}
-                      </td>
-                      <td className="p-4 text-right font-bold text-slate-900">
-                        BDT {item.subtotal?.toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
+                  {sale.items?.map((item, idx: number) => {
+                    const prodObj =
+                      typeof item.product === "object" ? item.product : null;
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/50 transition">
+                        <td className="p-4">
+                          <div className="font-bold text-slate-900">
+                            {prodObj?.name}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                            <span>{prodObj?.sku}</span>
+                            {item.warrantyMonths && (
+                              <span className="flex items-center gap-1">
+                                <span>•</span>
+                                <Shield className="w-3 h-3 text-slate-400" />
+                                {item.warrantyMonths} mo warranty
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 text-right font-medium text-slate-700">
+                          BDT {item.unitPrice?.toLocaleString()}
+                        </td>
+                        <td className="p-4 text-center font-semibold text-slate-900">
+                          {item.quantity}
+                        </td>
+                        <td className="p-4 text-right font-bold text-slate-900">
+                          BDT {item.subtotal?.toLocaleString()}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -242,34 +294,40 @@ export default function SaleDetailsClient({ saleId }: Props) {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-800">
                   {sale.payments && sale.payments.length > 0 ? (
-                    sale.payments.map((payment: any) => (
-                      <tr
-                        key={payment._id}
-                        className="hover:bg-slate-50/50 transition"
-                      >
-                        <td className="p-4 font-bold text-slate-900">
-                          BDT {payment.amount?.toLocaleString()}
-                        </td>
-                        <td className="p-4 text-slate-700 font-medium">
-                          {payment.receivedBy?.name || "N/A"}
-                        </td>
-                        <td className="p-4 text-slate-500 text-[11px]">
-                          {new Date(payment.paidAt).toLocaleDateString(
-                            "en-GB",
-                            {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            },
-                          )}
-                          {", "}
-                          {new Date(payment.paidAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
-                      </tr>
-                    ))
+                    sale.payments.map((payment, idx: number) => {
+                      const receiverName =
+                        typeof payment.receivedBy === "object"
+                          ? payment.receivedBy?.name
+                          : undefined;
+                      return (
+                        <tr
+                          key={payment._id || idx}
+                          className="hover:bg-slate-50/50 transition"
+                        >
+                          <td className="p-4 font-bold text-slate-900">
+                            BDT {payment.amount?.toLocaleString()}
+                          </td>
+                          <td className="p-4 text-slate-700 font-medium">
+                            {receiverName || "N/A"}
+                          </td>
+                          <td className="p-4 text-slate-500 text-[11px]">
+                            {new Date(payment.paidAt).toLocaleDateString(
+                              "en-GB",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              },
+                            )}
+                            {", "}
+                            {new Date(payment.paidAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td
@@ -347,7 +405,6 @@ export default function SaleDetailsClient({ saleId }: Props) {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-2xs p-4">
           <div className="bg-white w-full max-w-lg rounded-3xl shadow-xl border border-slate-200 overflow-hidden p-6 space-y-6 relative animate-in fade-in zoom-in-95 duration-150">
-            {/* Close Button */}
             <button
               onClick={() => setIsModalOpen(false)}
               className="absolute top-5 right-5 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
@@ -355,7 +412,6 @@ export default function SaleDetailsClient({ saleId }: Props) {
               <X className="w-5 h-5" />
             </button>
 
-            {/* Modal Header */}
             <div className="space-y-1 pr-6">
               <h2 className="text-lg font-black text-slate-900 tracking-tight">
                 Receive payment
@@ -369,7 +425,6 @@ export default function SaleDetailsClient({ saleId }: Props) {
               </p>
             </div>
 
-            {/* Form */}
             <form onSubmit={handleConfirmPayment} className="space-y-6">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-900 block">
@@ -390,7 +445,6 @@ export default function SaleDetailsClient({ saleId }: Props) {
                 />
               </div>
 
-              {/* Action Buttons */}
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"

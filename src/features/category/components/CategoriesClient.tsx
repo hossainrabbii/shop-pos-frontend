@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -11,7 +12,6 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
-  Loader2,
   Power,
   AlertTriangle,
 } from "lucide-react";
@@ -25,11 +25,15 @@ import {
 } from "../category.service";
 
 export default function CategoriesClient() {
+  const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [activeShopId, setActiveShopId] = useState<string | null>(() =>
+    typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
+  );
 
   // Custom Confirmation Modal States with dynamic messaging
   const [confirmModal, setConfirmModal] = useState<{
@@ -57,24 +61,62 @@ export default function CategoriesClient() {
     resolver: zodResolver(categorySchema),
   });
 
-  // Fetch all categories on load
-  const fetchCategories = async () => {
+  // Keep activeShopId synced if switched in another tab or via custom event
+  useEffect(() => {
+    const syncShopId = () => {
+      const currentShopId = localStorage.getItem("activeShopId");
+      if (!currentShopId) {
+        router.replace("/me");
+        return;
+      }
+      setActiveShopId(currentShopId);
+    };
+
+    syncShopId();
+    window.addEventListener("storage", syncShopId);
+    window.addEventListener("active-shop-changed", syncShopId);
+    return () => {
+      window.removeEventListener("storage", syncShopId);
+      window.removeEventListener("active-shop-changed", syncShopId);
+    };
+  }, [router]);
+
+  const handleApiError = useCallback(
+    (error: any, fallbackMessage: string) => {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message || fallbackMessage;
+
+      if (status === 403 && typeof window !== "undefined") {
+        localStorage.removeItem("activeShopId");
+        toast.error(message || "No active access to this shop");
+        router.replace("/me");
+        return;
+      }
+
+      toast.error(message);
+    },
+    [router],
+  );
+
+  // Fetch all categories for the active shop
+  const fetchCategories = useCallback(async () => {
+    if (!activeShopId) return;
     try {
       setIsLoading(true);
       const response = await fetchCategoryList();
       setCategories(response.data || []);
     } catch (error: any) {
-      toast.error(
-        error.response?.data?.message || "Failed to fetch categories",
-      );
+      handleApiError(error, "Failed to fetch categories");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [activeShopId, handleApiError]);
 
   useEffect(() => {
-    fetchCategories();
-  }, []);
+    if (activeShopId) {
+      fetchCategories();
+    }
+  }, [activeShopId, fetchCategories]);
 
   // Open Modal for Create or Edit
   const handleOpenModal = (category?: Category) => {
@@ -103,7 +145,7 @@ export default function CategoriesClient() {
       setIsModalOpen(false);
       fetchCategories();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Operation failed");
+      handleApiError(error, "Operation failed");
     } finally {
       setIsSubmitting(false);
     }
@@ -146,7 +188,7 @@ export default function CategoriesClient() {
       });
       fetchCategories();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Action failed");
+      handleApiError(error, "Action failed");
     } finally {
       setIsActionLoading(false);
     }
@@ -293,7 +335,7 @@ export default function CategoriesClient() {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                  <div className="flex items-center justify-end gap-2 pt-1 border-slate-100 border-t">
                     <button
                       onClick={() => handleOpenModal(cat)}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"

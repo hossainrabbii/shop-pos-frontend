@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getShopSettings } from "@/features/shop/shop.service";
+import { fetchActiveShop } from "@/features/shop/shop.service";
 
 interface DraftReceiptItem {
   productName: string;
@@ -56,7 +56,7 @@ export default function DraftReceiptView({
   useEffect(() => {
     const fetchShop = async () => {
       try {
-        const response = await getShopSettings();
+        const response = await fetchActiveShop();
 
         if (response) {
           setShopInfo(response);
@@ -180,7 +180,7 @@ export default function DraftReceiptView({
           <div className="grid grid-cols-[1fr_30px_45px_55px] gap-1 font-bold text-[10px]">
             <span>ITEM(s)</span>
 
-            <span className="text-right">QTY</span>
+            <span className="text-right">QTY/KG/Ltr</span>
 
             <span className="text-right">PRICE</span>
 

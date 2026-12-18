@@ -1,5 +1,6 @@
 export interface Product {
   _id: string;
+  shopId?: string;
   name: string;
   sellingPrice: number;
   purchasePrice: number;
@@ -44,6 +45,7 @@ export interface ISaleCustomer {
 
 export interface ISale {
   _id: string;
+  shopId?: string;
   invoiceNumber: string;
   soldBy:
     | {
@@ -66,6 +68,14 @@ export interface ISale {
   updatedAt: string;
 }
 
+export interface ISalesStatistics {
+  totalSales: number;
+  totalPaid: number;
+  totalDue: number;
+  totalProfit: number;
+  totalTransactions: number;
+}
+
 // 1. Define the item structure sent during creation
 export interface ICreateSaleItemPayload {
   productId: string;
@@ -81,10 +91,3 @@ export interface ICreateSalePayload {
   paidAmount: number;
   dueCommitmentMonths?: number;
 }
-// export interface ISalesStatistics {
-//   totalSales: number;
-//   totalCollected: number;
-//   totalDue: number;
-//   totalProfit: number;
-//   transactionCount: number;
-// }

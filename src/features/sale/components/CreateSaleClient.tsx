@@ -2,6 +2,7 @@
 
 import DraftReceiptView from "@/features/sale/components/DraftReceiptView";
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -17,13 +18,34 @@ import ProductItemsSection from "@/features/sale/components/ProductItemsSection"
 import PaymentSummarySection from "@/features/sale/components/PaymentSummarySection";
 
 import { fetchProducts } from "@/features/product/product.service";
-import { getShopSettings } from "@/features/shop/shop.service";
-import { IShop } from "@/features/shop/shop.type";
 import { downloadDraftPDF } from "../utils/downloadDraftCostPDF";
+import { IShop } from "@/features/shop/shop.type";
+import { fetchActiveShop } from "@/features/shop/shop.service";
 
 type SaleFormValues = z.infer<typeof createSaleValidation>;
 
+const DEFAULT_SALE_VALUES: SaleFormValues = {
+  customer: {
+    name: "",
+    phone: "",
+    address: "",
+  },
+  items: [
+    {
+      productId: "",
+      quantity: 1,
+      warrantyMonths: undefined,
+    },
+  ],
+  discount: 0,
+  paidAmount: 0,
+};
+
 export default function CreateSaleClient() {
+  const router = useRouter();
+  const [activeShopId, setActiveShopId] = useState<string | null>(() =>
+    typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [shopInfo, setShopInfo] = useState<IShop | null>(null);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
@@ -40,20 +62,69 @@ export default function CreateSaleClient() {
   // has finished rendering.
   const [shouldDownloadDraft, setShouldDownloadDraft] = useState(false);
 
+  useEffect(() => {
+    const syncShopId = () => {
+      const currentShopId = localStorage.getItem("activeShopId");
+      if (!currentShopId) {
+        router.replace("/me");
+        return;
+      }
+      setActiveShopId((prev) => {
+        if (prev !== currentShopId) {
+          setIsCompleted(false);
+          setReceiptData(null);
+          setIsDraftView(false);
+        }
+        return currentShopId;
+      });
+    };
+
+    syncShopId();
+    window.addEventListener("storage", syncShopId);
+    window.addEventListener("active-shop-changed", syncShopId);
+    return () => {
+      window.removeEventListener("storage", syncShopId);
+      window.removeEventListener("active-shop-changed", syncShopId);
+    };
+  }, [router]);
+
+  const handleApiError = useCallback(
+    (error: any, fallbackMessage: string) => {
+      const status = error?.response?.status;
+      const message =
+        error?.response?.data?.message || error?.message || fallbackMessage;
+
+      if (status === 403 && typeof window !== "undefined") {
+        localStorage.removeItem("activeShopId");
+        toast.error(message || "No active access to this shop");
+        router.replace("/me");
+        return;
+      }
+
+      toast.error(message);
+    },
+    [router],
+  );
+
   // ---------------------------------------------------------
-  // Fetch products
+  // Fetch products & active shop info
   // ---------------------------------------------------------
 
   useEffect(() => {
+    if (!activeShopId) return;
+
     const fetchInitialData = async () => {
       try {
+        setIsLoadingProducts(true);
         const [productsResponse, shopResponse] = await Promise.all([
           fetchProducts(),
-          getShopSettings(),
+          fetchActiveShop(),
         ]);
 
         if (productsResponse?.success && Array.isArray(productsResponse.data)) {
           setProducts(productsResponse.data);
+        } else {
+          setProducts([]);
         }
 
         if (shopResponse) {
@@ -61,13 +132,14 @@ export default function CreateSaleClient() {
         }
       } catch (error) {
         console.error("Failed to fetch sale page data:", error);
+        handleApiError(error, "Failed to load shop products");
       } finally {
         setIsLoadingProducts(false);
       }
     };
 
     fetchInitialData();
-  }, []);
+  }, [activeShopId, handleApiError]);
 
   // ---------------------------------------------------------
   // Form
@@ -75,25 +147,7 @@ export default function CreateSaleClient() {
 
   const methods = useForm<SaleFormValues>({
     resolver: zodResolver(createSaleValidation),
-
-    defaultValues: {
-      customer: {
-        name: "",
-        phone: "",
-        address: "",
-      },
-
-      items: [
-        {
-          productId: "",
-          quantity: 1,
-          warrantyMonths: undefined,
-        },
-      ],
-
-      discount: 0,
-      paidAmount: 0,
-    },
+    defaultValues: DEFAULT_SALE_VALUES,
   });
 
   const { handleSubmit, watch, reset } = methods;
@@ -120,48 +174,17 @@ export default function CreateSaleClient() {
 
   const grossProfitBeforeDiscount = watchedItems.reduce((acc, item) => {
     const product = products.find((p) => p._id === item.productId);
-
     if (!product) return acc;
-
     const quantity = item.quantity || 1;
-
     const sellingPrice = product.sellingPrice || 0;
-
     const purchasePrice = product.purchasePrice || 0;
-
     const itemProfit = (sellingPrice - purchasePrice) * quantity;
-
     return acc + itemProfit;
   }, 0);
-
-  // ---------------------------------------------------------
-  // Maximum discount allowed
-  // ---------------------------------------------------------
-
   const maximumDiscount = Math.max(0, grossProfitBeforeDiscount);
-
-  // ---------------------------------------------------------
-  // Gross profit AFTER discount
-  // ---------------------------------------------------------
-
-  const grossProfitAfterDiscount =
-    grossProfitBeforeDiscount - watchedDiscount;
-
-  // ---------------------------------------------------------
-  // Total amount
-  // ---------------------------------------------------------
-
+  const grossProfitAfterDiscount = grossProfitBeforeDiscount - watchedDiscount;
   const totalAmount = Math.max(0, subtotal - watchedDiscount);
-
-  // ---------------------------------------------------------
-  // Due amount
-  // ---------------------------------------------------------
-
   const dueAmount = Math.max(0, totalAmount - watchedPaidAmount);
-
-  // ---------------------------------------------------------
-  // Build draft items
-  // ---------------------------------------------------------
 
   const buildDraftItems = useCallback(() => {
     return watchedItems
@@ -172,11 +195,8 @@ export default function CreateSaleClient() {
         if (!product) {
           return null;
         }
-
         const quantity = item.quantity || 1;
-
         const unitPrice = product.sellingPrice || 0;
-
         return {
           productName: product.name,
           quantity,
@@ -185,27 +205,12 @@ export default function CreateSaleClient() {
           subtotal: unitPrice * quantity,
         };
       })
-      .filter(
-        (item): item is NonNullable<typeof item> => item !== null,
-      );
+      .filter((item): item is NonNullable<typeof item> => item !== null);
   }, [watchedItems, products]);
-
-  // ---------------------------------------------------------
-  // Actually generate Draft PDF
-  // ---------------------------------------------------------
 
   const generateDraftPDF = useCallback(async () => {
     try {
       setIsGeneratingDraft(true);
-
-      /*
-       * Build draft items from the current cart.
-       *
-       * This does NOT create a sale.
-       * This does NOT call createSaleService().
-       * This does NOT modify inventory.
-       */
-
       const draftItems = buildDraftItems();
 
       // No products selected
@@ -217,17 +222,10 @@ export default function CreateSaleClient() {
 
       // Shop information is required
       if (!shopInfo) {
-        toast.error(
-          "Shop information is not available. Please try again.",
-        );
+        toast.error("Shop information is not available. Please try again.");
         setShouldDownloadDraft(false);
         return;
       }
-
-      /*
-       * At this point DraftReceiptView should already be
-       * rendered and #draft-receipt should exist in the DOM.
-       */
       const receiptElement = document.getElementById("draft-receipt");
 
       if (!receiptElement) {
@@ -259,30 +257,19 @@ export default function CreateSaleClient() {
     } catch (error) {
       console.error("Failed to generate draft PDF:", error);
 
-      const message =
-        error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
 
       toast.error(`Draft PDF failed: ${message}`);
     } finally {
       setIsGeneratingDraft(false);
     }
-  }, [
-    buildDraftItems,
-    shopInfo,
-    subtotal,
-    watchedDiscount,
-    totalAmount,
-  ]);
+  }, [buildDraftItems, shopInfo, subtotal, watchedDiscount, totalAmount]);
 
   // ---------------------------------------------------------
   // Draft PDF button handler
   // ---------------------------------------------------------
 
   const handleDraftPDF = useCallback(() => {
-    /*
-     * If the draft receipt is already rendered,
-     * generate the PDF immediately.
-     */
     const receiptElement = document.getElementById("draft-receipt");
 
     if (receiptElement) {
@@ -290,14 +277,6 @@ export default function CreateSaleClient() {
       return;
     }
 
-    /*
-     * If the receipt is not rendered yet:
-     *
-     * 1. Open DraftReceiptView
-     * 2. Tell the effect below to wait for the
-     *    receipt element
-     * 3. Generate the PDF automatically once it exists
-     */
     setShouldDownloadDraft(true);
     setIsDraftView(true);
   }, [generateDraftPDF]);
@@ -316,8 +295,7 @@ export default function CreateSaleClient() {
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
     const checkForReceipt = () => {
-      const receiptElement =
-        document.getElementById("draft-receipt");
+      const receiptElement = document.getElementById("draft-receipt");
 
       if (receiptElement) {
         if (intervalId) {
@@ -330,10 +308,6 @@ export default function CreateSaleClient() {
 
         setShouldDownloadDraft(false);
 
-        /*
-         * Give the browser one small render cycle before
-         * html2canvas/html2pdf captures the receipt.
-         */
         setTimeout(() => {
           void generateDraftPDF();
         }, 100);
@@ -344,26 +318,14 @@ export default function CreateSaleClient() {
       return false;
     };
 
-    /*
-     * Check immediately.
-     */
     if (checkForReceipt()) {
       return;
     }
 
-    /*
-     * DraftReceiptView loads shop information internally.
-     * Therefore #draft-receipt may not exist immediately.
-     *
-     * Keep checking until it appears.
-     */
     intervalId = setInterval(() => {
       checkForReceipt();
     }, 100);
 
-    /*
-     * Stop waiting after 5 seconds.
-     */
     timeoutId = setTimeout(() => {
       if (intervalId) {
         clearInterval(intervalId);
@@ -371,9 +333,7 @@ export default function CreateSaleClient() {
 
       setShouldDownloadDraft(false);
 
-      toast.error(
-        "Draft receipt took too long to load. Please try again.",
-      );
+      toast.error("Draft receipt took too long to load. Please try again.");
     }, 5000);
 
     return () => {
@@ -385,22 +345,13 @@ export default function CreateSaleClient() {
         clearTimeout(timeoutId);
       }
     };
-  }, [
-    isDraftView,
-    shouldDownloadDraft,
-    generateDraftPDF,
-  ]);
+  }, [isDraftView, shouldDownloadDraft, generateDraftPDF]);
 
   // ---------------------------------------------------------
   // Submit actual sale
   // ---------------------------------------------------------
 
   const onSubmit = async (data: SaleFormValues) => {
-    /*
-     * Prevent discount from being greater than
-     * the gross profit of the current sale.
-     */
-
     if (data.discount > maximumDiscount) {
       toast.error(
         `Discount cannot exceed BDT ${maximumDiscount.toLocaleString()}. This discount would result in a loss.`,
@@ -408,11 +359,6 @@ export default function CreateSaleClient() {
 
       return;
     }
-
-    /*
-     * Extra protection:
-     * Final gross profit must never be negative.
-     */
 
     if (grossProfitAfterDiscount < 0) {
       toast.error(
@@ -433,8 +379,7 @@ export default function CreateSaleClient() {
 
           quantity: item.quantity,
 
-          ...(item.warrantyMonths !== undefined &&
-          item.warrantyMonths > 0
+          ...(item.warrantyMonths !== undefined && item.warrantyMonths > 0
             ? {
                 warrantyMonths: item.warrantyMonths,
               }
@@ -452,36 +397,22 @@ export default function CreateSaleClient() {
           : {}),
       };
 
-      /*
-       * IMPORTANT:
-       * This is still your normal sale creation
-       * flow. Draft PDF does not reach here.
-       */
-
       const response = await createSaleService(payload);
 
       if (response?.success) {
-        toast.success(
-          response?.message || "Sale created successfully!",
-        );
+        toast.success(response?.message || "Sale created successfully!");
 
         setReceiptData(response.data);
 
         setIsCompleted(true);
 
-        reset();
+        reset(DEFAULT_SALE_VALUES);
       } else {
-        toast.warning(
-          response?.message || "Failed to create sale",
-        );
+        toast.warning(response?.message || "Failed to create sale");
       }
     } catch (error: any) {
       console.error("Error creating sale:", error);
-
-      toast.error(
-        error?.message ||
-          "An error occurred while creating the sale.",
-      );
+      handleApiError(error, "An error occurred while creating the sale.");
     } finally {
       setIsSubmitting(false);
     }
@@ -510,9 +441,7 @@ export default function CreateSaleClient() {
   if (isDraftView) {
     const draftItems = watchedItems
       .map((item) => {
-        const product = products.find(
-          (p) => p._id === item.productId,
-        );
+        const product = products.find((p) => p._id === item.productId);
 
         if (!product) {
           return null;
@@ -561,25 +490,17 @@ export default function CreateSaleClient() {
   return (
     <div className="max-w-7xl mx-auto p-6 bg-gray-50 min-h-screen font-sans">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">
-          New Sale
-        </h1>
+        <h1 className="text-2xl font-bold text-gray-900">New Sale</h1>
 
         <p className="text-sm text-gray-500">
-          Add customer details, products and payment to generate
-          an invoice.
+          Add customer details, products and payment to generate an invoice.
         </p>
       </div>
 
       <FormProvider {...methods}>
         <form
-          onSubmit={handleSubmit(
-            onSubmit,
-            (errors) =>
-              console.log(
-                "Form Validation Failed:",
-                errors,
-              ),
+          onSubmit={handleSubmit(onSubmit, (errors) =>
+            console.log("Form Validation Failed:", errors),
           )}
           className="grid grid-cols-1 lg:grid-cols-3 gap-6"
         >

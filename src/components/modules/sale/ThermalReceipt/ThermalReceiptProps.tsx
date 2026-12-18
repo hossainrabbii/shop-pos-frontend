@@ -1,7 +1,7 @@
 "use client";
 
 import { downloadSaleReceiptPDF } from "@/features/sale/utils/downloadSaleReceiptPDF";
-import { getShopSettings } from "@/features/shop/shop.service";
+import { fetchActiveShop } from "@/features/shop/shop.service";
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -66,7 +66,7 @@ export default function ThermalReceipt({
     if (!shopInfo) {
       const fetchShop = async () => {
         try {
-          const response = await getShopSettings();
+          const response = await fetchActiveShop();
 
           if (response) {
             setFetchedShop(response);
@@ -329,7 +329,7 @@ export default function ThermalReceipt({
           </span>
 
           <span className="w-2/12 text-center">
-            QTY
+            QTY/KG/Ltr
           </span>
 
           <span className="w-2/12 text-right">

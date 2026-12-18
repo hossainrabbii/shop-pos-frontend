@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -12,14 +12,12 @@ import {
   UserCheck,
   ReceiptText,
 } from "lucide-react";
+import type { ShopFormData } from "@/features/shop/shop.type";
+import { createShopSchema } from "@/features/shop/shop.validation";
 import {
-  IShopFormValues,
-  shopFormSchema,
-} from "@/features/shop/shop.validation";
-import {
-  createShopSettings,
-  getShopSettings,
-  updateShopSettings,
+  createShop,
+  fetchActiveShop,
+  updateShop,
 } from "@/features/shop/shop.service";
 
 interface UserProfile {
@@ -30,6 +28,9 @@ interface UserProfile {
 
 export default function WorkspaceClient() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [activeShopId, setActiveShopId] = useState<string | null>(() =>
+    typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [isFetching, setIsFetching] = useState(true);
   const [hasShopRecord, setHasShopRecord] = useState(false);
@@ -39,8 +40,8 @@ export default function WorkspaceClient() {
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<IShopFormValues>({
-    resolver: zodResolver(shopFormSchema),
+  } = useForm<ShopFormData>({
+    resolver: zodResolver(createShopSchema),
     defaultValues: {
       name: "",
       phone: "",
@@ -54,6 +55,48 @@ export default function WorkspaceClient() {
   });
 
   useEffect(() => {
+    const syncShop = () => {
+      if (typeof window === "undefined") return;
+      setActiveShopId(localStorage.getItem("activeShopId"));
+    };
+
+    syncShop();
+    window.addEventListener("storage", syncShop);
+    window.addEventListener("active-shop-changed", syncShop);
+    return () => {
+      window.removeEventListener("storage", syncShop);
+      window.removeEventListener("active-shop-changed", syncShop);
+    };
+  }, []);
+
+  const fetchShopData = useCallback(async () => {
+    try {
+      setIsFetching(true);
+      const data = await fetchActiveShop();
+      if (data) {
+        setActiveShopId(data._id);
+        reset({
+          name: data.name || "",
+          phone: data.phone || "",
+          alternativePhone: data.alternativePhone || "",
+          email: data.email || "",
+          address: data.address || "",
+          city: data.city || "",
+          website: data.website || "",
+          receiptFooter: data.receiptFooter || "Thank you for your purchase!",
+        });
+        setHasShopRecord(true);
+      } else {
+        setHasShopRecord(false);
+      }
+    } catch (error) {
+      console.log("No shop data found yet:", error);
+    } finally {
+      setIsFetching(false);
+    }
+  }, [reset]);
+
+  useEffect(() => {
     const storedUser = localStorage.getItem("user");
     if (storedUser) {
       try {
@@ -63,46 +106,32 @@ export default function WorkspaceClient() {
       }
     }
 
-    const fetchShopData = async () => {
-      try {
-        const data = await getShopSettings();
-        if (data) {
-          reset({
-            name: data.name || "",
-            phone: data.phone || "",
-            alternativePhone: data.alternativePhone || "",
-            email: data.email || "",
-            address: data.address || "",
-            city: data.city || "",
-            website: data.website || "",
-            receiptFooter: data.receiptFooter || "Thank you for your purchase!",
-          });
-          setHasShopRecord(true);
-        }
-        console.log(data);
-      } catch (error) {
-        console.log("No shop data found yet:", error);
-      } finally {
-        setIsFetching(false);
-      }
-    };
-
     fetchShopData();
-  }, [reset]);
+  }, [fetchShopData]);
 
-  const onSubmit = async (data: IShopFormValues) => {
+  const onSubmit = async (data: ShopFormData) => {
     setIsLoading(true);
     try {
-      if (hasShopRecord) {
-        await updateShopSettings(data);
+      if (hasShopRecord && activeShopId) {
+        await updateShop(activeShopId, data);
         toast.success("Workspace settings updated successfully!");
       } else {
-        await createShopSettings(data);
+        const res = await createShop(data);
+        const createdShopId = res?.data?.shop?._id;
+        if (createdShopId && typeof window !== "undefined") {
+          localStorage.setItem("activeShopId", createdShopId);
+          window.dispatchEvent(new Event("active-shop-changed"));
+          setActiveShopId(createdShopId);
+        }
         setHasShopRecord(true);
-        toast.success("Workspace settings created successfully!");
+        toast.success("Workspace created successfully!");
       }
     } catch (error: any) {
-      toast.error(error?.message || "Failed to save workspace settings");
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Failed to save workspace settings",
+      );
     } finally {
       setIsLoading(false);
     }

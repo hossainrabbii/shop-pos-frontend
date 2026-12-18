@@ -6,6 +6,7 @@ export interface CategoryOption {
 
 export interface Product {
   _id: string;
+  shopId: string;
   name: string;
   sku: string;
   categoryId: CategoryOption;
@@ -17,4 +18,5 @@ export interface Product {
   image?: string;
   isActive: boolean;
   createdAt: string;
+  updatedAt?: string;
 }

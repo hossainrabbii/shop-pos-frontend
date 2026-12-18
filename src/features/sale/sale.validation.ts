@@ -1,23 +1,24 @@
-import z from "zod";
+import { z } from "zod";
 
 export const createSaleValidation = z.object({
   customer: z.object({
-    name: z.string().min(1, "Customer name is required"),
+    name: z.string().trim().min(1, "Customer name is required"),
     phone: z
       .string()
+      .trim()
       .min(1, "Phone number is required")
       .regex(
         /^01\d{9}$/,
         "Phone number must start with 01 and contain exactly 11 digits",
       ),
-    address: z.string().optional(),
+    address: z.string().trim().optional(),
   }),
   items: z
     .array(
       z.object({
         productId: z.string().min(1, "Product is required"),
-        quantity: z.number().min(1, "Minimum quantity is 1"),
-        warrantyMonths: z.number().optional(),
+        quantity: z.number().int().min(1, "Minimum quantity is 1"),
+        warrantyMonths: z.number().min(0).optional(),
       }),
     )
     .min(1, "At least one product is required"),
@@ -30,7 +31,7 @@ export const createSaleValidation = z.object({
       return undefined;
     }
     return Number(val);
-  }, z.number().optional()),
+  }, z.number().min(0).optional()),
 }) as z.ZodType<{
   customer: {
     name: string;
@@ -46,3 +47,7 @@ export const createSaleValidation = z.object({
   paidAmount: number;
   dueCommitmentMonths?: number;
 }>;
+
+export const addSalePaymentValidation = z.object({
+  amount: z.coerce.number().positive("Payment amount must be greater than 0"),
+});

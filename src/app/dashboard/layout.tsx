@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
@@ -18,9 +18,12 @@ import {
   Clock,
   Calendar as CalendarIcon,
   Building2,
+  CircleUser,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AuthGuard } from "@/components/auth/AuthGuard";
+import { fetchActiveShop } from "@/features/shop/shop.service";
 
 export default function DashboardLayout({
   children,
@@ -29,12 +32,29 @@ export default function DashboardLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [user, setUser] = useState<{ name: string; email: string } | null>(
-    null,
-  );
+  const [activeShopName, setActiveShopName] = useState<string>("HisabBox");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
+
+  const loadActiveShopName = useCallback(async () => {
+    try {
+      const shop = await fetchActiveShop();
+      setActiveShopName(shop?.name || "HisabBox");
+    } catch {
+      setActiveShopName("HisabBox");
+    }
+  }, []);
+
+  useEffect(() => {
+    loadActiveShopName();
+    window.addEventListener("storage", loadActiveShopName);
+    window.addEventListener("active-shop-changed", loadActiveShopName);
+    return () => {
+      window.removeEventListener("storage", loadActiveShopName);
+      window.removeEventListener("active-shop-changed", loadActiveShopName);
+    };
+  }, [loadActiveShopName]);
 
   useEffect(() => {
     // Set initial time on client to prevent hydration mismatch
@@ -42,11 +62,6 @@ export default function DashboardLayout({
     const timer = setInterval(() => {
       setCurrentTime(new Date());
     }, 1000);
-
-    const storedUser = localStorage.getItem("user");
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-    }
 
     return () => clearInterval(timer);
   }, []);
@@ -58,6 +73,7 @@ export default function DashboardLayout({
 
   const handleLogout = () => {
     localStorage.clear();
+    window.dispatchEvent(new Event("active-shop-changed"));
     toast.success("Logged out successfully");
     router.push("/login");
   };
@@ -72,20 +88,33 @@ export default function DashboardLayout({
       href: "/dashboard/statistics",
       icon: ChartNoAxesCombined,
     },
+    {
+      name: "Shop Member",
+      href: "/dashboard/shop-member",
+      icon: Users,
+    },
   ];
 
   const renderSidebarContent = (isCollapsed = false) => (
     <div className="flex flex-col h-full justify-between">
       <div>
-        {/* Logo Area */}
-        <div className="h-16 border-b border-slate-200 flex items-center px-4 gap-2 overflow-hidden">
+        {/* Active Shop Logo Area */}
+        <div className="h-16 border-b border-slate-200 flex items-center px-4 gap-2.5 overflow-hidden">
           <div className="bg-indigo-600 p-2 rounded-lg text-white shrink-0">
             <Store className="w-5 h-5" />
           </div>
           {!isCollapsed && (
-            <span className="font-bold text-slate-900 tracking-tight truncate">
-              ShopPOS Enterprise
-            </span>
+            <div className="min-w-0 leading-tight">
+              <span
+                title={activeShopName}
+                className="block font-bold text-sm text-slate-900 tracking-tight truncate"
+              >
+                {activeShopName}
+              </span>
+              <span className="block text-[10px] font-medium text-slate-400 truncate">
+                HisabBox Workspace
+              </span>
+            </div>
           )}
         </div>
 
@@ -113,7 +142,7 @@ export default function DashboardLayout({
         </nav>
       </div>
 
-      {/* Sidebar Footer / User Badge */}
+      {/* Sidebar Footer / Developer Badge */}
       <div className="p-3 border-t border-slate-200">
         {!isCollapsed && (
           <div className="px-1 mb-1">
@@ -216,11 +245,11 @@ export default function DashboardLayout({
         <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
           {/* Top Header Bar */}
           <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0 z-40 shadow-xs">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               {/* Mobile Menu Trigger Button */}
               <button
                 onClick={() => setIsMobileMenuOpen(true)}
-                className="p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 md:hidden transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 md:hidden transition cursor-pointer shrink-0"
                 title="Open Navigation Menu"
               >
                 <Menu className="w-5 h-5" />
@@ -229,7 +258,7 @@ export default function DashboardLayout({
               {/* Desktop Sidebar Toggle Button */}
               <button
                 onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                className="hidden md:flex p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                className="hidden md:flex p-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
                 title={
                   isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"
                 }
@@ -241,8 +270,14 @@ export default function DashboardLayout({
                 )}
               </button>
 
+              {/* Active Shop Badge (visible on smaller/medium screens + top bar) */}
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50/80 border border-indigo-100 text-slate-900 text-xs font-bold truncate max-w-[180px] sm:max-w-[240px]">
+                <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span className="truncate">{activeShopName}</span>
+              </div>
+
               {/* Full Day Date & Clock Display */}
-              <div className="hidden lg:inline-flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs">
+              <div className="hidden xl:inline-flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-2xs shrink-0">
                 <span className="flex items-center gap-1.5 text-slate-600">
                   <CalendarIcon className="w-3.5 h-3.5 text-indigo-600" />
                   {formattedDate || "Loading..."}
@@ -256,7 +291,14 @@ export default function DashboardLayout({
             </div>
 
             {/* Workspace Link with Icon */}
-            <div className="text-xs font-semibold">
+            <div className="text-xs font-semibold shrink-0">
+              <Link
+                href="/me"
+                className="inline-flex items-center gap-2 bg-orange-50 border border-orange-200 hover:bg-orange-100 hover:border-orange-300 text-orange-700 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer shadow-2xs mr-2"
+              >
+                <CircleUser className="w-4 h-4" />
+                <span>Profile</span>
+              </Link>
               <Link
                 href="/dashboard/workspace"
                 className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300 text-indigo-700 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer shadow-2xs"

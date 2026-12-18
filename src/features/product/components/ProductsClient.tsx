@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Package,
@@ -8,7 +9,6 @@ import {
   Edit3,
   CheckCircle2,
   AlertCircle,
-  Loader2,
   Power,
   AlertTriangle,
   Tag,
@@ -27,12 +27,16 @@ import { ProductFormData } from "../product.validation";
 import ProductModal from "./PorudctModal";
 
 export default function ProductsClient() {
+  const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [activeShopId, setActiveShopId] = useState<string | null>(() =>
+    typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
+  );
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -49,7 +53,45 @@ export default function ProductsClient() {
   });
   const [isActionLoading, setIsActionLoading] = useState(false);
 
-  const loadData = async () => {
+  useEffect(() => {
+    const syncShopId = () => {
+      const currentShopId = localStorage.getItem("activeShopId");
+      if (!currentShopId) {
+        router.replace("/me");
+        return;
+      }
+      setActiveShopId(currentShopId);
+    };
+
+    syncShopId();
+    window.addEventListener("storage", syncShopId);
+    window.addEventListener("active-shop-changed", syncShopId);
+    return () => {
+      window.removeEventListener("storage", syncShopId);
+      window.removeEventListener("active-shop-changed", syncShopId);
+    };
+  }, [router]);
+
+  const handleApiError = useCallback(
+    (error: any, fallbackMessage: string) => {
+      const status = error?.response?.status;
+      const message =
+        error?.response?.data?.message || error?.message || fallbackMessage;
+
+      if (status === 403 && typeof window !== "undefined") {
+        localStorage.removeItem("activeShopId");
+        toast.error(message || "No active access to this shop");
+        router.replace("/me");
+        return;
+      }
+
+      toast.error(message);
+    },
+    [router],
+  );
+
+  const loadData = useCallback(async () => {
+    if (!activeShopId) return;
     try {
       setIsLoading(true);
       const [prodData, catData] = await Promise.all([
@@ -57,19 +99,20 @@ export default function ProductsClient() {
         fetchActiveCategories(),
       ]);
 
-      setProducts(prodData?.data);
-
-      setCategories(catData);
+      setProducts(prodData?.data || []);
+      setCategories(catData || []);
     } catch (error: any) {
-      toast.error(error.message || "Failed to fetch inventory data");
+      handleApiError(error, "Failed to fetch inventory data");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [activeShopId, handleApiError]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (activeShopId) {
+      loadData();
+    }
+  }, [activeShopId, loadData]);
 
   const handleFormSubmit = async (data: ProductFormData) => {
     setIsSubmitting(true);
@@ -84,7 +127,7 @@ export default function ProductsClient() {
       setIsModalOpen(false);
       loadData();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Operation failed");
+      handleApiError(error, "Operation failed");
     } finally {
       setIsSubmitting(false);
     }
@@ -108,7 +151,7 @@ export default function ProductsClient() {
       });
       loadData();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Action failed");
+      handleApiError(error, "Action failed");
     } finally {
       setIsActionLoading(false);
     }
@@ -126,6 +169,7 @@ export default function ProductsClient() {
           </p>
         </div>
         <button
+          type="button"
           onClick={() => {
             setEditingProduct(null);
             setIsModalOpen(true);
@@ -216,6 +260,7 @@ export default function ProductsClient() {
                         </td>
                         <td className="py-4 px-6 text-right space-x-2">
                           <button
+                            type="button"
                             onClick={() => {
                               setEditingProduct(prod);
                               setIsModalOpen(true);
@@ -225,6 +270,7 @@ export default function ProductsClient() {
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
                             onClick={() =>
                               setConfirmModal({
                                 isOpen: true,
@@ -289,6 +335,7 @@ export default function ProductsClient() {
 
                   <div className="flex gap-2 text-slate-700">
                     <button
+                      type="button"
                       onClick={() => {
                         setEditingProduct(prod);
                         setIsModalOpen(true);
@@ -299,6 +346,7 @@ export default function ProductsClient() {
                     </button>
 
                     <button
+                      type="button"
                       onClick={() =>
                         setConfirmModal({
                           isOpen: true,
@@ -325,7 +373,7 @@ export default function ProductsClient() {
         )}
       </div>
 
-      <ProductModal
+      <ProductModal      
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleFormSubmit}
@@ -344,6 +392,7 @@ export default function ProductsClient() {
             <p className="text-xs text-slate-500">{confirmModal.message}</p>
             <div className="grid grid-cols-2 gap-3">
               <button
+                type="button"
                 onClick={() =>
                   setConfirmModal({ ...confirmModal, isOpen: false })
                 }

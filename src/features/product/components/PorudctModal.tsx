@@ -48,7 +48,6 @@ export default function ProductModal({
     },
   });
 
-  // FIX: Reset form values dynamically whenever modal opens or editingProduct changes!
   useEffect(() => {
     if (editingProduct) {
       reset({
@@ -89,6 +88,7 @@ export default function ProductModal({
             {editingProduct ? "Edit Product Item" : "Add New Product Stock"}
           </h2>
           <button
+            type="button"
             onClick={onClose}
             className="p-1 text-slate-400 hover:text-slate-700 rounded-lg transition cursor-pointer"
           >
@@ -174,7 +174,7 @@ export default function ProductModal({
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
-                Initial Quantity <span className="text-rose-500">*</span>
+                Initial Quantity (Qty/KG/Ltr) <span className="text-rose-500">*</span>
               </label>
               <input
                 type="number"
@@ -215,6 +215,11 @@ export default function ProductModal({
               placeholder="Product specs..."
               className="w-full px-4 py-2.5 bg-white text-slate-900 border rounded-lg text-sm font-medium border-slate-300 resize-none"
             />
+            {errors.description && (
+              <p className="text-xs text-rose-600 mt-1">
+                {errors.description.message}
+              </p>
+            )}
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-3">

@@ -1,9 +1,17 @@
 import { api } from "@/lib/api";
 import { ICreateSalePayload } from "./sale.type";
 
+const getShopHeader = (): Record<string, string> => {
+  if (typeof window === "undefined") return {};
+  const shopId = localStorage.getItem("activeShopId");
+  return shopId ? { "x-shop-id": shopId } : {};
+};
+
 // Create a sale
 export const createSaleService = async (saleData: ICreateSalePayload) => {
-  const response = await api.post("/sales", saleData);
+  const response = await api.post("/sales", saleData, {
+    headers: getShopHeader(),
+  });
   return response.data;
 };
 
@@ -17,7 +25,10 @@ export const fetchSalesList = async (params?: {
   from?: string;
   to?: string;
 }) => {
-  const response = await api.get("/sales", { params });
+  const response = await api.get("/sales", {
+    params,
+    headers: getShopHeader(),
+  });
   return response.data;
 };
 
@@ -28,18 +39,29 @@ export const fetchSalesStatistics = async (params?: {
   from?: string;
   to?: string;
 }) => {
-  const response = await api.get("/sales/statistics", { params });
+  const response = await api.get("/sales/statistics", {
+    params,
+    headers: getShopHeader(),
+  });
   return response.data;
 };
 
 // Fetch single sale
 export const getSingleSale = async (id: string) => {
-  const response = await api.get(`/sales/${id}`);
+  const response = await api.get(`/sales/${id}`, {
+    headers: getShopHeader(),
+  });
   return response.data;
 };
 
 // Add payment to a sale invoice
 export const addSalePayment = async (saleId: string, amount: number) => {
-  const response = await api.post(`/sales/${saleId}/payment`, { amount });
+  const response = await api.post(
+    `/sales/${saleId}/payment`,
+    { amount },
+    {
+      headers: getShopHeader(),
+    },
+  );
   return response.data;
 };

@@ -363,7 +363,7 @@ export const downloadSaleReceiptPDF = async ({
     headerItem.textContent = "ITEM";
 
     const headerQty = document.createElement("span");
-    headerQty.textContent = "QTY";
+    headerQty.textContent = "QTY/KG/Ltr";
     headerQty.style.textAlign = "center";
 
     const headerPrice = document.createElement("span");
