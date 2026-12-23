@@ -31,6 +31,8 @@ interface ThermalReceiptProps {
       subtotal: number;
     }>;
 
+    warrantyConditions?: string[];
+
     subTotal?: number;
     discount?: number;
 
@@ -194,6 +196,11 @@ export default function ThermalReceipt({
           calculatedSubTotal -
             receiptData.totalAmount,
         );
+
+  const warrantyConditions =
+    receiptData.warrantyConditions
+      ?.map((condition) => condition.trim())
+      .filter(Boolean) ?? [];
 
   return (
     <div className="flex flex-col items-center">
@@ -455,6 +462,22 @@ export default function ThermalReceipt({
               </span>
             </div>
           )}
+
+        {/* Warranty Conditions / Limitations */}
+        {warrantyConditions.length > 0 && (
+          <div className="border-t border-black border-dashed pt-1.5 mt-2 text-[9px] text-zinc-800 space-y-0.5">
+            <p className="font-bold uppercase tracking-tight">
+              Warranty Conditions:
+            </p>
+            <ol className="list-decimal list-inside space-y-0.5 leading-snug">
+              {warrantyConditions.map((condition, idx) => (
+                <li key={`${idx}-${condition}`}>
+                  {condition}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="text-center text-[10px] space-y-1 mt-4 pt-2 border-t border-black border-dashed">
