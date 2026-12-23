@@ -56,6 +56,7 @@ export interface ISale {
       }
     | string;
   customer: ISaleCustomer;
+  warrantyConditions?: string[];
   items: ISaleItem[];
   subtotal: number;
   discount: number;
@@ -89,5 +90,6 @@ export interface ICreateSalePayload {
   items: ICreateSaleItemPayload[];
   discount: number;
   paidAmount: number;
+  warrantyConditions?: string[];
   dueCommitmentMonths?: number;
 }

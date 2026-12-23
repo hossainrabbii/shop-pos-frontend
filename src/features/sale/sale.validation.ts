@@ -13,6 +13,10 @@ export const createSaleValidation = z.object({
       ),
     address: z.string().trim().optional(),
   }),
+  warrantyConditions: z
+    .array(z.string().trim().min(1).max(250))
+    .max(20)
+    .optional(),
   items: z
     .array(
       z.object({
@@ -38,6 +42,7 @@ export const createSaleValidation = z.object({
     phone: string;
     address?: string;
   };
+  warrantyConditions?: string[];
   items: Array<{
     productId: string;
     quantity: number;

@@ -7,6 +7,7 @@ import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Plus, ShieldAlert, Trash2 } from "lucide-react";
 
 import { createSaleService } from "@/features/sale/sale.service";
 import { createSaleValidation } from "@/features/sale/sale.validation";
@@ -24,6 +25,13 @@ import { fetchActiveShop } from "@/features/shop/shop.service";
 
 type SaleFormValues = z.infer<typeof createSaleValidation>;
 
+const WARRANTY_PRESETS = [
+  "Broken device by user — no warranty claim",
+  "Water / liquid damage — no warranty claim",
+  "Burn / voltage fluctuation — no warranty claim",
+  "Tampered or missing seal — no warranty claim",
+];
+
 const DEFAULT_SALE_VALUES: SaleFormValues = {
   customer: {
     name: "",
@@ -37,6 +45,7 @@ const DEFAULT_SALE_VALUES: SaleFormValues = {
       warrantyMonths: undefined,
     },
   ],
+  warrantyConditions: [],
   discount: 0,
   paidAmount: 0,
 };
@@ -58,6 +67,11 @@ export default function CreateSaleClient() {
   const [isDraftView, setIsDraftView] = useState(false);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
 
+  // Warranty conditions / limitations state
+  const [showConditionsBox, setShowConditionsBox] = useState(false);
+  const [conditionInput, setConditionInput] = useState("");
+  const [warrantyConditions, setWarrantyConditions] = useState<string[]>([]);
+
   // Used when Draft PDF is clicked before the draft receipt
   // has finished rendering.
   const [shouldDownloadDraft, setShouldDownloadDraft] = useState(false);
@@ -74,6 +88,9 @@ export default function CreateSaleClient() {
           setIsCompleted(false);
           setReceiptData(null);
           setIsDraftView(false);
+          setWarrantyConditions([]);
+          setShowConditionsBox(false);
+          setConditionInput("");
         }
         return currentShopId;
       });
@@ -105,6 +122,43 @@ export default function CreateSaleClient() {
     },
     [router],
   );
+
+  // ---------------------------------------------------------
+  // Warranty conditions helpers
+  // ---------------------------------------------------------
+
+  const addCondition = useCallback((value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+
+    setWarrantyConditions((prev) => {
+      if (prev.length >= 20) {
+        toast.error("Maximum 20 conditions allowed per sale.");
+        return prev;
+      }
+      if (prev.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, trimmed];
+    });
+  }, []);
+
+  const handleAddCustomCondition = () => {
+    if (!conditionInput.trim()) return;
+    addCondition(conditionInput);
+    setConditionInput("");
+    setShowConditionsBox(true);
+  };
+
+  const handleUpdateCondition = (index: number, value: string) => {
+    setWarrantyConditions((prev) =>
+      prev.map((item, idx) => (idx === index ? value : item)),
+    );
+  };
+
+  const handleRemoveCondition = (index: number) => {
+    setWarrantyConditions((prev) => prev.filter((_, idx) => idx !== index));
+  };
 
   // ---------------------------------------------------------
   // Fetch products & active shop info
@@ -364,9 +418,16 @@ export default function CreateSaleClient() {
       toast.error(
         "This discount would result in a loss. Please reduce the discount.",
       );
-
       return;
     }
+
+    const cleanedConditions = Array.from(
+      new Set(
+        warrantyConditions
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0),
+      ),
+    );
 
     try {
       setIsSubmitting(true);
@@ -385,6 +446,10 @@ export default function CreateSaleClient() {
               }
             : {}),
         })),
+
+        ...(cleanedConditions.length > 0
+          ? { warrantyConditions: cleanedConditions }
+          : {}),
 
         discount: data.discount || 0,
 
@@ -407,6 +472,9 @@ export default function CreateSaleClient() {
         setIsCompleted(true);
 
         reset(DEFAULT_SALE_VALUES);
+        setWarrantyConditions([]);
+        setConditionInput("");
+        setShowConditionsBox(false);
       } else {
         toast.warning(response?.message || "Failed to create sale");
       }
@@ -511,6 +579,117 @@ export default function CreateSaleClient() {
               products={products}
               isLoadingProducts={isLoadingProducts}
             />
+
+            {/* Warranty Conditions / Limitations (Optional per sale) */}
+            <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-amber-50 text-amber-700">
+                    <ShieldAlert className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-gray-900">
+                      Warranty Conditions / Limitations
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      Optional notes printed on this invoice (e.g. broken by
+                      user or water damage).
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowConditionsBox((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  {showConditionsBox ? "Hide" : "Add Limitation"}
+                </button>
+              </div>
+
+              {(showConditionsBox || warrantyConditions.length > 0) && (
+                <div className="mt-4 space-y-3 pt-4 border-t border-gray-100">
+                  {/* Quick presets */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {WARRANTY_PRESETS.map((preset) => {
+                      const alreadyAdded = warrantyConditions.some(
+                        (c) => c.toLowerCase() === preset.toLowerCase(),
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={alreadyAdded}
+                          onClick={() => addCondition(preset)}
+                          className="text-xs px-2.5 py-1 rounded-full border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 disabled:opacity-40 transition"
+                        >
+                          + {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom condition input */}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={conditionInput}
+                      onChange={(e) => setConditionInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddCustomCondition();
+                        }
+                      }}
+                      placeholder="Write a custom condition (e.g. No warranty on adapter)"
+                      maxLength={250}
+                      className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomCondition}
+                      className="px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition"
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  {/* Added conditions list */}
+                  {warrantyConditions.length > 0 && (
+                    <ol className="space-y-2 list-decimal list-inside">
+                      {warrantyConditions.map((condition, index) => (
+                        <li
+                          key={`${index}-${condition}`}
+                          className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm"
+                        >
+                          <span className="text-xs font-semibold text-gray-500 w-5">
+                            {index + 1}.
+                          </span>
+                          <input
+                            type="text"
+                            value={condition}
+                            onChange={(e) =>
+                              handleUpdateCondition(index, e.target.value)
+                            }
+                            maxLength={250}
+                            className="flex-1 bg-transparent text-gray-900 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCondition(index)}
+                            aria-label="Remove condition"
+                            className="text-gray-400 hover:text-red-600 p-1 transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
 
           <PaymentSummarySection

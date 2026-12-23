@@ -6,6 +6,7 @@ import {
   User,
   Phone,
   Shield,
+  ShieldAlert,
   HandCoins,
   Clock,
   X,
@@ -148,6 +149,8 @@ export default function SaleDetailsClient({ saleId }: Props) {
   const isPaid = sale.dueAmount === 0;
   const soldByName =
     typeof sale.soldBy === "object" ? sale.soldBy?.name : undefined;
+  const warrantyConditions =
+    sale.warrantyConditions?.map((c) => c.trim()).filter(Boolean) ?? [];
 
   return (
     <div className="p-6 space-y-6 bg-white min-h-screen text-slate-900 font-sans max-w-7xl mx-auto relative">
@@ -199,7 +202,7 @@ export default function SaleDetailsClient({ saleId }: Props) {
 
       {/* Main Content Layout Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Side: Customer, Items, and Payment History */}
+        {/* Left Side: Customer, Items, Warranty Conditions, and Payment History */}
         <div className="lg:col-span-2 space-y-6">
           {/* Customer Card */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
@@ -275,6 +278,23 @@ export default function SaleDetailsClient({ saleId }: Props) {
               </table>
             </div>
           </div>
+
+          {/* Warranty Conditions / Limitations (Only shown if added on this sale) */}
+          {warrantyConditions.length > 0 && (
+            <div className="bg-amber-50/50 p-5 rounded-2xl border border-amber-200/80 shadow-2xs space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                <ShieldAlert className="w-4 h-4 text-amber-700" />
+                Warranty Conditions / Limitations
+              </div>
+              <ol className="list-decimal list-inside space-y-1.5 text-xs text-amber-950/90">
+                {warrantyConditions.map((condition, idx) => (
+                  <li key={`${idx}-${condition}`} className="leading-relaxed">
+                    {condition}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
           {/* Payment History Table Card */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
