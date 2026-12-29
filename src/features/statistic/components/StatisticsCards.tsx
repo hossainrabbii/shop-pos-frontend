@@ -1,6 +1,5 @@
 import { ISaleStatistics } from "../statistic.type";
 
-
 interface StatisticsCardsProps {
   statistics?: ISaleStatistics | null;
 }
@@ -41,7 +40,7 @@ const StatisticsCards = ({ statistics }: StatisticsCardsProps) => {
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-5">
       {cards.map((card) => (
         <div
           key={card.title}
