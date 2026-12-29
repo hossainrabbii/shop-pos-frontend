@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -10,11 +10,13 @@ import {
   ChevronRight,
   ArrowRight,
   AlertCircle,
+  RotateCcw,
 } from "lucide-react";
 
 import { fetchSalesList } from "@/features/sale/sale.service";
 import { fetchShopMembers } from "@/features/shop-member/shop-member.service";
 import type { ShopMember } from "@/features/shop-member/shop-member.type";
+import type { StatisticsPeriod } from "@/features/statistic/statistic.type";
 import { ISale } from "../sale.type";
 
 interface SellerOption {
@@ -22,8 +24,73 @@ interface SellerOption {
   name: string;
 }
 
+type SalesPeriodFilter = "all" | StatisticsPeriod;
+
+interface DateBounds {
+  start: Date;
+  end: Date;
+}
+
+function getDateBounds(
+  period: SalesPeriodFilter,
+  year?: number,
+  from?: string,
+  to?: string,
+): DateBounds | null {
+  const now = new Date();
+
+  if (period === "all") return null;
+
+  if (period === "today") {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    return { start, end };
+  }
+
+  if (period === "week") {
+    const start = new Date(now);
+    start.setDate(now.getDate() - 7);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    return { start, end };
+  }
+
+  if (period === "month") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    return { start, end };
+  }
+
+  if (period === "year") {
+    const targetYear = year ?? now.getFullYear();
+    return {
+      start: new Date(targetYear, 0, 1, 0, 0, 0, 0),
+      end: new Date(targetYear, 11, 31, 23, 59, 59, 999),
+    };
+  }
+
+  if (period === "custom") {
+    if (!from && !to) return null;
+    const start = from
+      ? new Date(`${from}T00:00:00.000`)
+      : new Date(1970, 0, 1, 0, 0, 0, 0);
+    const end = to
+      ? new Date(`${to}T23:59:59.999`)
+      : new Date(9999, 11, 31, 23, 59, 59, 999);
+    return { start, end };
+  }
+
+  return null;
+}
+
 export default function SalesManagementClient() {
   const router = useRouter();
+  const currentYear = new Date().getFullYear();
+  const years = useMemo(
+    () => Array.from({ length: currentYear - 2019 }, (_, idx) => currentYear - idx),
+    [currentYear],
+  );
+
   const [activeShopId, setActiveShopId] = useState<string | null>(() =>
     typeof window !== "undefined" ? localStorage.getItem("activeShopId") : null,
   );
@@ -36,9 +103,28 @@ export default function SalesManagementClient() {
   const [paymentStatus, setPaymentStatus] = useState<string>("");
   const [selectedSeller, setSelectedSeller] = useState<string>("");
 
+  // Statistics-aligned period filters
+  const [period, setPeriod] = useState<SalesPeriodFilter>("all");
+  const [year, setYear] = useState<number>(currentYear - 1);
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [dateError, setDateError] = useState<string>("");
+
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
+
+  const resetAllFilters = useCallback(() => {
+    setSearch("");
+    setPaymentStatus("");
+    setSelectedSeller("");
+    setPeriod("all");
+    setYear(currentYear - 1);
+    setFromDate("");
+    setToDate("");
+    setDateError("");
+    setPage(1);
+  }, [currentYear]);
 
   useEffect(() => {
     const syncShopId = () => {
@@ -49,10 +135,7 @@ export default function SalesManagementClient() {
       }
       setActiveShopId((prev) => {
         if (prev !== currentShopId) {
-          setPage(1);
-          setSelectedSeller("");
-          setPaymentStatus("");
-          setSearch("");
+          resetAllFilters();
         }
         return currentShopId;
       });
@@ -65,7 +148,7 @@ export default function SalesManagementClient() {
       window.removeEventListener("storage", syncShopId);
       window.removeEventListener("active-shop-changed", syncShopId);
     };
-  }, [router]);
+  }, [router, resetAllFilters]);
 
   const handleApiError = useCallback(
     (error: any, fallbackMessage: string) => {
@@ -122,15 +205,30 @@ export default function SalesManagementClient() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, paymentStatus, selectedSeller]);
+  }, [search, paymentStatus, selectedSeller, period, year, fromDate, toDate]);
+
+  const handlePeriodChange = (nextPeriod: SalesPeriodFilter) => {
+    setDateError("");
+    setPeriod(nextPeriod);
+    if (nextPeriod === "year" && !year) {
+      setYear(currentYear - 1);
+    }
+  };
 
   const loadSalesData = useCallback(async () => {
     if (!activeShopId) return;
+
+    if (period === "custom" && fromDate && toDate && fromDate > toDate) {
+      setDateError("From date cannot be greater than To date.");
+      return;
+    }
+    setDateError("");
 
     try {
       setLoading(true);
 
       const limit = 10;
+      const bounds = getDateBounds(period, year, fromDate, toDate);
 
       const salesRes = await fetchSalesList({
         page,
@@ -138,17 +236,41 @@ export default function SalesManagementClient() {
         search: search || undefined,
         paymentStatus: paymentStatus || undefined,
         soldBy: selectedSeller || undefined,
+        ...(period !== "all" ? { period } : {}),
+        ...(period === "year" ? { year } : {}),
+        ...(period === "custom"
+          ? {
+              from: fromDate || undefined,
+              to: toDate || undefined,
+            }
+          : {}),
       });
 
-      const salesData = salesRes?.data?.sales || [];
-      setSales(Array.isArray(salesData) ? salesData : []);
+      const rawSales: ISale[] = Array.isArray(salesRes?.data?.sales)
+        ? salesRes.data.sales
+        : [];
+
+      // Client-side safety filter if backend ignores period/year/custom params
+      const filteredSales = bounds
+        ? rawSales.filter((sale) => {
+            if (!sale.createdAt) return false;
+            const created = new Date(sale.createdAt);
+            return created >= bounds.start && created <= bounds.end;
+          })
+        : rawSales;
+
+      setSales(filteredSales);
 
       const pagination = salesRes?.data?.pagination || {};
-      const totalRecs = pagination.totalRecords || salesData.length;
+      const wasClientTrimmed = filteredSales.length !== rawSales.length;
+      const totalRecs = wasClientTrimmed
+        ? filteredSales.length
+        : (pagination.totalRecords ?? filteredSales.length);
       setTotalRecords(totalRecs);
 
-      const calculatedTotalPages =
-        pagination.totalPages || Math.ceil(totalRecs / limit);
+      const calculatedTotalPages = wasClientTrimmed
+        ? Math.ceil(filteredSales.length / limit)
+        : (pagination.totalPages ?? Math.ceil(totalRecs / limit));
       setTotalPages(calculatedTotalPages > 0 ? calculatedTotalPages : 1);
     } catch (err) {
       console.error("Failed to fetch sales data", err);
@@ -156,52 +278,165 @@ export default function SalesManagementClient() {
     } finally {
       setLoading(false);
     }
-  }, [activeShopId, page, search, paymentStatus, selectedSeller, handleApiError]);
+  }, [
+    activeShopId,
+    page,
+    search,
+    paymentStatus,
+    selectedSeller,
+    period,
+    year,
+    fromDate,
+    toDate,
+    handleApiError,
+  ]);
 
   useEffect(() => {
     loadSalesData();
   }, [loadSalesData]);
 
-  return (
-    <div className="h-screen rounded-2xl border border-slate-200 flex flex-col px-6 py-3 space-y-4 bg-white text-slate-900 font-sans overflow-hidden">
-      {/* Top Header */}
-      <div className="flex items-center justify-between shrink-0" />
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      paymentStatus ||
+      selectedSeller ||
+      period !== "all" ||
+      fromDate ||
+      toDate,
+  );
 
+  return (
+    <div className="min-h-screen lg:h-screen rounded-2xl border border-slate-200 flex flex-col px-4 sm:px-6 py-3 space-y-3 bg-white text-slate-900 font-sans lg:overflow-hidden">
       {/* Filters Toolbar */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
-        <div className="relative">
-          <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search invoice, customer, phone..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
-          />
+      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div className="relative lg:col-span-2">
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search invoice, customer, phone..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
+            />
+          </div>
+
+          <select
+            value={paymentStatus}
+            onChange={(e) => setPaymentStatus(e.target.value)}
+            aria-label="Payment status"
+            className="px-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
+          >
+            <option value="">All payments</option>
+            <option value="PAID">Paid</option>
+            <option value="DUE">Due</option>
+          </select>
+
+          <select
+            value={selectedSeller}
+            onChange={(e) => setSelectedSeller(e.target.value)}
+            aria-label="Seller"
+            className="px-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
+          >
+            <option value="">All sellers</option>
+            {sellers.map((s) => (
+              <option key={s._id} value={s._id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={period}
+            onChange={(e) => handlePeriodChange(e.target.value as SalesPeriodFilter)}
+            aria-label="Period"
+            className="px-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
+          >
+            <option value="all">All dates</option>
+            <option value="today">Today</option>
+            <option value="week">Last 7 Days</option>
+            <option value="month">This Month</option>
+            <option value="year">Year</option>
+            <option value="custom">Custom Range</option>
+          </select>
         </div>
 
-        <select
-          value={paymentStatus}
-          onChange={(e) => setPaymentStatus(e.target.value)}
-          className="px-3 py-2 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
-        >
-          <option value="">All payments</option>
-          <option value="PAID">Paid</option>
-          <option value="DUE">Due</option>
-        </select>
+        {(period === "year" || period === "custom" || hasActiveFilters) && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-slate-100">
+            {period === "year" && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="sales-year"
+                  className="text-[11px] font-semibold text-slate-500"
+                >
+                  Year
+                </label>
+                <select
+                  id="sales-year"
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="px-2.5 py-1.5 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
+                >
+                  {years.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-        <select
-          value={selectedSeller}
-          onChange={(e) => setSelectedSeller(e.target.value)}
-          className="px-3 py-2 bg-slate-5/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer"
-        >
-          <option value="">All sellers</option>
-          {sellers.map((s) => (
-            <option key={s._id} value={s._id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+            {period === "custom" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="sales-from"
+                  className="text-[11px] font-semibold text-slate-500"
+                >
+                  From
+                </label>
+                <input
+                  id="sales-from"
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setDateError("");
+                    setFromDate(e.target.value);
+                  }}
+                  className="px-2.5 py-1.5 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                />
+                <label
+                  htmlFor="sales-to"
+                  className="text-[11px] font-semibold text-slate-500"
+                >
+                  To
+                </label>
+                <input
+                  id="sales-to"
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setDateError("");
+                    setToDate(e.target.value);
+                  }}
+                  className="px-2.5 py-1.5 bg-slate-50/50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                />
+              </div>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Reset filters
+              </button>
+            )}
+          </div>
+        )}
+
+        {dateError && (
+          <p className="text-xs font-medium text-red-600">{dateError}</p>
+        )}
       </div>
 
       {/* Scrollable Table Content */}
