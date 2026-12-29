@@ -26,9 +26,7 @@ const SaleStatistics = () => {
       setStatistics(response.data);
     } catch (err) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to fetch sales statistics";
+        err instanceof Error ? err.message : "Failed to fetch sales statistics";
       setError(message);
       setStatistics(null);
     } finally {
@@ -82,14 +80,6 @@ const SaleStatistics = () => {
             loading={loading}
           />
         </div>
-
-        <div className="lg:col-span-7">
-          <StatisticsOverviewChart
-            statistics={statistics}
-            period={query.period}
-            loading={loading}
-          />
-        </div>
       </div>
 
       {error && (
@@ -114,6 +104,13 @@ const SaleStatistics = () => {
           No statistics available.
         </div>
       )}
+      <div className="lg:col-span-7">
+        <StatisticsOverviewChart
+          statistics={statistics}
+          period={query.period}
+          loading={loading}
+        />
+      </div>
     </div>
   );
 };
