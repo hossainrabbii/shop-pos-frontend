@@ -1,7 +1,7 @@
 "use client";
 
 import DraftReceiptView from "@/features/sale/components/DraftReceiptView";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -76,6 +76,13 @@ export default function CreateSaleClient() {
   // has finished rendering.
   const [shouldDownloadDraft, setShouldDownloadDraft] = useState(false);
 
+  const methods = useForm<SaleFormValues>({
+    resolver: zodResolver(createSaleValidation),
+    defaultValues: DEFAULT_SALE_VALUES,
+  });
+
+  const { handleSubmit, watch, reset } = methods;
+
   useEffect(() => {
     const syncShopId = () => {
       const currentShopId = localStorage.getItem("activeShopId");
@@ -91,6 +98,7 @@ export default function CreateSaleClient() {
           setWarrantyConditions([]);
           setShowConditionsBox(false);
           setConditionInput("");
+          reset(DEFAULT_SALE_VALUES);
         }
         return currentShopId;
       });
@@ -103,7 +111,7 @@ export default function CreateSaleClient() {
       window.removeEventListener("storage", syncShopId);
       window.removeEventListener("active-shop-changed", syncShopId);
     };
-  }, [router]);
+  }, [router, reset]);
 
   const handleApiError = useCallback(
     (error: any, fallbackMessage: string) => {
@@ -161,7 +169,7 @@ export default function CreateSaleClient() {
   };
 
   // ---------------------------------------------------------
-  // Fetch products & active shop info (keep inactive items for display)
+  // Fetch products & active shop info (keep full catalog for totals/guards)
   // ---------------------------------------------------------
 
   useEffect(() => {
@@ -195,16 +203,10 @@ export default function CreateSaleClient() {
     fetchInitialData();
   }, [activeShopId, handleApiError]);
 
-  // ---------------------------------------------------------
-  // Form
-  // ---------------------------------------------------------
-
-  const methods = useForm<SaleFormValues>({
-    resolver: zodResolver(createSaleValidation),
-    defaultValues: DEFAULT_SALE_VALUES,
-  });
-
-  const { handleSubmit, watch, reset } = methods;
+  const selectableProducts = useMemo(
+    () => products.filter((product) => product.isActive),
+    [products],
+  );
 
   const watchedItems = watch("items") || [];
   const watchedDiscount = watch("discount") || 0;
@@ -380,7 +382,9 @@ export default function CreateSaleClient() {
     });
 
     if (hasInactiveSelection) {
-      toast.error("Inactive products are shown for reference only and cannot be selected.");
+      toast.error(
+        "Inactive products are shown for reference only and cannot be selected.",
+      );
       return;
     }
 
@@ -534,7 +538,7 @@ export default function CreateSaleClient() {
             <CustomerSection />
 
             <ProductItemsSection
-              products={products}
+              products={selectableProducts}
               isLoadingProducts={isLoadingProducts}
             />
 
