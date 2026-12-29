@@ -65,7 +65,7 @@ const StatisticsFilters = ({
             onChange={(event) =>
               handlePeriodChange(event.target.value as StatisticsPeriod)
             }
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none  text-gray-700 focus:border-gray-500"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-black outline-none focus:border-gray-500"
           >
             <option value="today">Today</option>
             <option value="week">Last 7 Days</option>
@@ -94,7 +94,7 @@ const StatisticsFilters = ({
                   year: Number(event.target.value),
                 })
               }
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none text-gray-700 focus:border-gray-500"
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-black outline-none focus:border-gray-500"
             >
               {years.map((year) => (
                 <option key={year} value={year}>
@@ -125,7 +125,8 @@ const StatisticsFilters = ({
                   from: event.target.value,
                 })
               }
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-gray-500"
+              style={{ colorScheme: "light" }}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-black outline-none focus:border-gray-500 [&::-webkit-datetime-edit]:text-black [&::-webkit-datetime-edit-fields-wrapper]:text-black [&::-webkit-datetime-edit-text]:text-black [&::-webkit-datetime-edit-month-field]:text-black [&::-webkit-datetime-edit-day-field]:text-black [&::-webkit-datetime-edit-year-field]:text-black"
             />
           </div>
         )}
@@ -150,7 +151,8 @@ const StatisticsFilters = ({
                   to: event.target.value,
                 })
               }
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-gray-500"
+              style={{ colorScheme: "light" }}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-black outline-none focus:border-gray-500 [&::-webkit-datetime-edit]:text-black [&::-webkit-datetime-edit-fields-wrapper]:text-black [&::-webkit-datetime-edit-text]:text-black [&::-webkit-datetime-edit-month-field]:text-black [&::-webkit-datetime-edit-day-field]:text-black [&::-webkit-datetime-edit-year-field]:text-black"
             />
           </div>
         )}
@@ -164,7 +166,7 @@ const StatisticsFilters = ({
             className="w-full rounded-lg bg-black px-4 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
-              <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-indigo-600 mx-auto"></div>
+              <div className="mx-auto h-5 w-5 animate-spin rounded-full border-b-2 border-indigo-600"></div>
             ) : (
               "Apply Filter"
             )}

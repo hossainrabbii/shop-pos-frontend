@@ -72,14 +72,12 @@ const SaleStatistics = () => {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-        <div className="lg:col-span-5">
-          <StatisticsFilters
-            query={query}
-            onChange={handleQueryChange}
-            onApply={handleApply}
-            loading={loading}
-          />
-        </div>
+        <StatisticsFilters
+          query={query}
+          onChange={handleQueryChange}
+          onApply={handleApply}
+          loading={loading}
+        />
       </div>
 
       {error && (
@@ -104,13 +102,12 @@ const SaleStatistics = () => {
           No statistics available.
         </div>
       )}
-      <div className="lg:col-span-7">
-        <StatisticsOverviewChart
-          statistics={statistics}
-          period={query.period}
-          loading={loading}
-        />
-      </div>
+
+      <StatisticsOverviewChart
+        statistics={statistics}
+        period={query.period}
+        loading={loading}
+      />
     </div>
   );
 };
