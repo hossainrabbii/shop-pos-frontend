@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import StatisticsCards from "./StatisticsCards";
 import StatisticsFilters from "./StatisticsFilters";
+import StatisticsOverviewChart from "./StatisticsOverviewChart";
 import { fetchSaleStatistics } from "../statistic.service";
 import { ISaleStatistics, IStatisticsQuery } from "../statistic.type";
 
@@ -23,10 +24,10 @@ const SaleStatistics = () => {
       setError("");
       const response = await fetchSaleStatistics(currentQuery);
       setStatistics(response.data);
-    } catch (error) {
+    } catch (err) {
       const message =
-        error instanceof Error
-          ? error.message
+        err instanceof Error
+          ? err.message
           : "Failed to fetch sales statistics";
       setError(message);
       setStatistics(null);
@@ -72,18 +73,30 @@ const SaleStatistics = () => {
 
   return (
     <div className="space-y-6">
-      <StatisticsFilters
-        query={query}
-        onChange={handleQueryChange}
-        onApply={handleApply}
-        loading={loading}
-      />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
+        <div className="lg:col-span-5">
+          <StatisticsFilters
+            query={query}
+            onChange={handleQueryChange}
+            onApply={handleApply}
+            loading={loading}
+          />
+        </div>
 
-      {/* {error && (
+        <div className="lg:col-span-7">
+          <StatisticsOverviewChart
+            statistics={statistics}
+            period={query.period}
+            loading={loading}
+          />
+        </div>
+      </div>
+
+      {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
           {error}
         </div>
-      )} */}
+      )}
 
       {loading && !statistics ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
