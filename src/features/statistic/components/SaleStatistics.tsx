@@ -71,14 +71,12 @@ const SaleStatistics = () => {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-        <StatisticsFilters
-          query={query}
-          onChange={handleQueryChange}
-          onApply={handleApply}
-          loading={loading}
-        />
-      </div>
+      <StatisticsFilters
+        query={query}
+        onChange={handleQueryChange}
+        onApply={handleApply}
+        loading={loading}
+      />
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
