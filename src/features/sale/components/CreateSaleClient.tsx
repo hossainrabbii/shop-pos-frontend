@@ -18,12 +18,20 @@ import CustomerSection from "@/features/sale/components/CustomerSection";
 import ProductItemsSection from "@/features/sale/components/ProductItemsSection";
 import PaymentSummarySection from "@/features/sale/components/PaymentSummarySection";
 
-import { createProduct, fetchProducts } from "@/features/product/product.service";
+import { fetchProducts } from "@/features/product/product.service";
 import { downloadDraftPDF } from "../utils/downloadDraftCostPDF";
 import { IShop } from "@/features/shop/shop.type";
 import { fetchActiveShop } from "@/features/shop/shop.service";
 
 type SaleFormValues = z.infer<typeof createSaleValidation>;
+
+interface SaleOnlyCustomItem {
+  id: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  warrantyMonths: number;
+}
 
 const WARRANTY_PRESETS = [
   "Broken device by user — no warranty claim",
@@ -72,16 +80,12 @@ export default function CreateSaleClient() {
   const [conditionInput, setConditionInput] = useState("");
   const [warrantyConditions, setWarrantyConditions] = useState<string[]>([]);
 
-  // Inline custom product creator state (persisted to DB)
-  const [showCustomProductBox, setShowCustomProductBox] = useState(false);
-  const [isCreatingCustomProduct, setIsCreatingCustomProduct] = useState(false);
-  const [customProduct, setCustomProduct] = useState({
+  // Sale-only custom items (NOT saved to Product catalog)
+  const [customSaleItems, setCustomSaleItems] = useState<SaleOnlyCustomItem[]>([]);
+  const [customDraft, setCustomDraft] = useState({
     name: "",
-    sku: "",
-    categoryId: "",
-    sellingPrice: "",
-    purchasePrice: "",
     quantity: "1",
+    price: "",
     warrantyMonths: "0",
   });
 
@@ -104,7 +108,7 @@ export default function CreateSaleClient() {
           setWarrantyConditions([]);
           setShowConditionsBox(false);
           setConditionInput("");
-          setShowCustomProductBox(false);
+          setCustomSaleItems([]);
         }
         return currentShopId;
       });
@@ -175,6 +179,52 @@ export default function CreateSaleClient() {
   };
 
   // ---------------------------------------------------------
+  // Sale-only custom item helpers
+  // ---------------------------------------------------------
+
+  const handleAddCustomSaleItem = () => {
+    const name = customDraft.name.trim();
+    const quantity = Number(customDraft.quantity);
+    const unitPrice = Number(customDraft.price);
+    const warrantyMonths = Math.max(0, Number(customDraft.warrantyMonths || 0));
+
+    if (!name) {
+      toast.error("Enter a custom item name (e.g. RC Car).");
+      return;
+    }
+    if (Number.isNaN(quantity) || quantity <= 0) {
+      toast.error("Quantity must be greater than 0.");
+      return;
+    }
+    if (Number.isNaN(unitPrice) || unitPrice < 0) {
+      toast.error("Enter a valid price.");
+      return;
+    }
+
+    setCustomSaleItems((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        quantity,
+        unitPrice,
+        warrantyMonths,
+      },
+    ]);
+
+    setCustomDraft({
+      name: "",
+      quantity: "1",
+      price: "",
+      warrantyMonths: "0",
+    });
+  };
+
+  const handleRemoveCustomSaleItem = (id: string) => {
+    setCustomSaleItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  // ---------------------------------------------------------
   // Fetch products & active shop info (keep inactive items in list)
   // ---------------------------------------------------------
 
@@ -218,141 +268,54 @@ export default function CreateSaleClient() {
     defaultValues: DEFAULT_SALE_VALUES,
   });
 
-  const { handleSubmit, watch, reset, getValues, setValue } = methods;
+  const { handleSubmit, watch, reset } = methods;
 
   const watchedItems = watch("items") || [];
   const watchedDiscount = watch("discount") || 0;
   const watchedPaidAmount = watch("paidAmount") || 0;
 
   // ---------------------------------------------------------
-  // Create custom product in DB and add to current sale
+  // Calculate subtotal (catalog items + sale-only custom items)
   // ---------------------------------------------------------
 
-  const handleCreateCustomProduct = async () => {
-    const name = customProduct.name.trim();
-    const sellingPrice = Number(customProduct.sellingPrice);
-    const purchasePrice = Number(customProduct.purchasePrice || 0);
-    const quantity = Math.max(1, Number(customProduct.quantity || 1));
-    const warrantyMonths = Math.max(0, Number(customProduct.warrantyMonths || 0));
-
-    if (!name) {
-      toast.error("Custom product name is required.");
-      return;
-    }
-    if (Number.isNaN(sellingPrice) || sellingPrice < 0) {
-      toast.error("Please enter a valid selling price.");
-      return;
-    }
-    if (Number.isNaN(purchasePrice) || purchasePrice < 0) {
-      toast.error("Please enter a valid purchase cost.");
-      return;
-    }
-
-    try {
-      setIsCreatingCustomProduct(true);
-
-      const generatedSku =
-        customProduct.sku.trim() || `CUSTOM-${Date.now().toString().slice(-6)}`;
-
-      const payload: Record<string, unknown> = {
-        name,
-        sku: generatedSku,
-        sellingPrice,
-        purchasePrice,
-        quantity,
-        lowStockThreshold: 0,
-        isActive: true,
-      };
-
-      if (customProduct.categoryId.trim()) {
-        payload.categoryId = customProduct.categoryId.trim();
-      }
-
-      const res = await createProduct(payload as any);
-      const createdProduct: Product | undefined = res?.data;
-
-      if (!createdProduct?._id) {
-        toast.error(res?.message || "Could not save custom product.");
-        return;
-      }
-
-      setProducts((prev) => [createdProduct, ...prev]);
-
-      const currentItems = getValues("items") || [];
-      const emptyIndex = currentItems.findIndex((item) => !item.productId);
-      const nextItem = {
-        productId: createdProduct._id,
-        quantity,
-        warrantyMonths,
-      };
-
-      if (emptyIndex >= 0) {
-        const updated = [...currentItems];
-        updated[emptyIndex] = nextItem;
-        setValue("items", updated, { shouldValidate: true });
-      } else {
-        setValue("items", [...currentItems, nextItem], {
-          shouldValidate: true,
-        });
-      }
-
-      toast.success(`"${createdProduct.name}" saved to catalog and added.`);
-      setCustomProduct({
-        name: "",
-        sku: "",
-        categoryId: "",
-        sellingPrice: "",
-        purchasePrice: "",
-        quantity: "1",
-        warrantyMonths: "0",
-      });
-      setShowCustomProductBox(false);
-    } catch (error) {
-      handleApiError(error, "Failed to save custom product");
-    } finally {
-      setIsCreatingCustomProduct(false);
-    }
-  };
-
-  // ---------------------------------------------------------
-  // Calculate subtotal
-  // ---------------------------------------------------------
-
-  const subtotal = watchedItems.reduce((acc, item) => {
+  const catalogSubtotal = watchedItems.reduce((acc, item) => {
     const product = products.find((p) => p._id === item.productId);
-
     if (!product) return acc;
-
     return acc + (product.sellingPrice || 0) * (item.quantity || 1);
   }, 0);
+
+  const customSubtotal = customSaleItems.reduce(
+    (acc, item) => acc + item.unitPrice * item.quantity,
+    0,
+  );
+
+  const subtotal = catalogSubtotal + customSubtotal;
 
   // ---------------------------------------------------------
   // Calculate gross profit BEFORE discount
   // ---------------------------------------------------------
 
-  const grossProfitBeforeDiscount = watchedItems.reduce((acc, item) => {
+  const catalogProfit = watchedItems.reduce((acc, item) => {
     const product = products.find((p) => p._id === item.productId);
     if (!product) return acc;
     const quantity = item.quantity || 1;
     const sellingPrice = product.sellingPrice || 0;
     const purchasePrice = product.purchasePrice || 0;
-    const itemProfit = (sellingPrice - purchasePrice) * quantity;
-    return acc + itemProfit;
+    return acc + (sellingPrice - purchasePrice) * quantity;
   }, 0);
+
+  const grossProfitBeforeDiscount = catalogProfit + customSubtotal;
   const maximumDiscount = Math.max(0, grossProfitBeforeDiscount);
   const grossProfitAfterDiscount = grossProfitBeforeDiscount - watchedDiscount;
   const totalAmount = Math.max(0, subtotal - watchedDiscount);
   const dueAmount = Math.max(0, totalAmount - watchedPaidAmount);
 
   const buildDraftItems = useCallback(() => {
-    return watchedItems
+    const catalogDraft = watchedItems
       .filter((item) => item.productId)
       .map((item) => {
         const product = products.find((p) => p._id === item.productId);
-
-        if (!product) {
-          return null;
-        }
+        if (!product) return null;
         const quantity = item.quantity || 1;
         const unitPrice = product.sellingPrice || 0;
         return {
@@ -364,7 +327,17 @@ export default function CreateSaleClient() {
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [watchedItems, products]);
+
+    const customDraftRows = customSaleItems.map((item) => ({
+      productName: item.name,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      warrantyMonths: item.warrantyMonths ?? 0,
+      subtotal: item.unitPrice * item.quantity,
+    }));
+
+    return [...catalogDraft, ...customDraftRows];
+  }, [watchedItems, products, customSaleItems]);
 
   const generateDraftPDF = useCallback(async () => {
     try {
@@ -399,22 +372,17 @@ export default function CreateSaleClient() {
         email: shopInfo.email,
         website: shopInfo.website,
         receiptFooter: shopInfo.receiptFooter,
-
         items: draftItems,
-
         subtotal,
         discount: watchedDiscount,
         totalAmount,
       });
 
       toast.success("Draft PDF downloaded successfully.");
-
       setShouldDownloadDraft(false);
     } catch (error) {
       console.error("Failed to generate draft PDF:", error);
-
       const message = error instanceof Error ? error.message : String(error);
-
       toast.error(`Draft PDF failed: ${message}`);
     } finally {
       setIsGeneratingDraft(false);
@@ -499,6 +467,12 @@ export default function CreateSaleClient() {
       return;
     }
 
+    const validCatalogItems = data.items.filter((item) => item.productId);
+    if (validCatalogItems.length === 0 && customSaleItems.length === 0) {
+      toast.error("Please select a product or add a custom item.");
+      return;
+    }
+
     if (data.discount > maximumDiscount) {
       toast.error(
         `Discount cannot exceed BDT ${maximumDiscount.toLocaleString()}. This discount would result in a loss.`,
@@ -524,13 +498,23 @@ export default function CreateSaleClient() {
     try {
       setIsSubmitting(true);
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         customer: data.customer,
-        items: data.items.map((item) => ({
+        items: validCatalogItems.map((item) => ({
           productId: item.productId,
           quantity: item.quantity,
           warrantyMonths: item.warrantyMonths ?? 0,
         })),
+        ...(customSaleItems.length > 0
+          ? {
+              customItems: customSaleItems.map((item) => ({
+                name: item.name,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                warrantyMonths: item.warrantyMonths ?? 0,
+              })),
+            }
+          : {}),
         ...(cleanedConditions.length > 0
           ? { warrantyConditions: cleanedConditions }
           : {}),
@@ -541,13 +525,14 @@ export default function CreateSaleClient() {
           : {}),
       };
 
-      const response = await createSaleService(payload);
+      const response = await createSaleService(payload as any);
 
       if (response?.success) {
         toast.success(response?.message || "Sale created successfully!");
         setReceiptData(response.data);
         setIsCompleted(true);
         reset(DEFAULT_SALE_VALUES);
+        setCustomSaleItems([]);
         setWarrantyConditions([]);
         setConditionInput("");
         setShowConditionsBox(false);
@@ -583,29 +568,7 @@ export default function CreateSaleClient() {
   // ---------------------------------------------------------
 
   if (isDraftView) {
-    const draftItems = watchedItems
-      .map((item) => {
-        const product = products.find((p) => p._id === item.productId);
-        if (!product) return null;
-
-        const quantity = item.quantity || 1;
-        const unitPrice = product.sellingPrice || 0;
-
-        return {
-          productName: product.name,
-          quantity,
-          unitPrice,
-          warrantyMonths: item.warrantyMonths ?? 0,
-          subtotal: unitPrice * quantity,
-        };
-      })
-      .filter(Boolean) as {
-      productName: string;
-      quantity: number;
-      unitPrice: number;
-      warrantyMonths?: number;
-      subtotal: number;
-    }[];
+    const draftItems = buildDraftItems();
 
     return (
       <DraftReceiptView
@@ -651,151 +614,136 @@ export default function CreateSaleClient() {
               isLoadingProducts={isLoadingProducts}
             />
 
-            {/* Quick Custom Product (Saved to DB) */}
-            <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-gray-900">
-                    Custom Product
-                  </h2>
-                  <p className="text-xs text-gray-500">
-                    Save an unlisted item to your catalog and add it directly to
-                    this invoice.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCustomProductBox((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  {showCustomProductBox ? "Hide" : "Add Custom Product"}
-                </button>
+            {/* Sale-only Custom Item (Not added to catalog) */}
+            <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">
+                  Custom Item (This Sale Only)
+                </h2>
+                <p className="text-xs text-gray-500">
+                  Item, qty/unit (kg, ltr, sqrft), price (multiplied by qty),
+                  and warranty.
+                </p>
               </div>
 
-              {showCustomProductBox && (
-                <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Product Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={customProduct.name}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          name: e.target.value,
-                        }))
-                      }
-                      placeholder="e.g., Custom Power Cable"
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-4">
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Item Name
+                  </label>
+                  <input
+                    type="text"
+                    value={customDraft.name}
+                    onChange={(e) =>
+                      setCustomDraft((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    placeholder="e.g., RC Car"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      SKU (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={customProduct.sku}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          sku: e.target.value,
-                        }))
-                      }
-                      placeholder="Auto-generated"
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Qty / Unit
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.01"
+                    value={customDraft.quantity}
+                    onChange={(e) =>
+                      setCustomDraft((prev) => ({
+                        ...prev,
+                        quantity: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Qty
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={customProduct.quantity}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          quantity: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Price (৳)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={customDraft.price}
+                    onChange={(e) =>
+                      setCustomDraft((prev) => ({
+                        ...prev,
+                        price: e.target.value,
+                      }))
+                    }
+                    placeholder="0"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Selling Price (৳) <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={customProduct.sellingPrice}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          sellingPrice: e.target.value,
-                        }))
-                      }
-                      placeholder="0"
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-gray-700 mb-1">
+                    Warranty (Mo)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={customDraft.warrantyMonths}
+                    onChange={(e) =>
+                      setCustomDraft((prev) => ({
+                        ...prev,
+                        warrantyMonths: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                  />
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Purchase Cost (৳)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={customProduct.purchasePrice}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          purchasePrice: e.target.value,
-                        }))
-                      }
-                      placeholder="0"
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
+                <div className="sm:col-span-2 flex items-end">
+                  <button
+                    type="button"
+                    onClick={handleAddCustomSaleItem}
+                    className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" /> Add
+                  </button>
+                </div>
+              </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">
-                      Warranty (Months)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={customProduct.warrantyMonths}
-                      onChange={(e) =>
-                        setCustomProduct((prev) => ({
-                          ...prev,
-                          warrantyMonths: e.target.value,
-                        }))
-                      }
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
-                    />
-                  </div>
-
-                  <div className="flex items-end">
-                    <button
-                      type="button"
-                      onClick={handleCreateCustomProduct}
-                      disabled={isCreatingCustomProduct}
-                      className="w-full px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 disabled:opacity-60 transition cursor-pointer"
-                    >
-                      {isCreatingCustomProduct ? "Saving..." : "Save & Add"}
-                    </button>
-                  </div>
+              {customSaleItems.length > 0 && (
+                <div className="divide-y divide-gray-100 border border-gray-200 rounded-lg overflow-hidden">
+                  {customSaleItems.map((item) => {
+                    const lineTotal = item.unitPrice * item.quantity;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2.5 bg-gray-50 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-gray-900 truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {item.quantity} × ৳{item.unitPrice.toLocaleString()} ·
+                            Warranty: {item.warrantyMonths} mo
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="font-semibold text-gray-900">
+                            ৳{lineTotal.toLocaleString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomSaleItem(item.id)}
+                            aria-label="Remove custom item"
+                            className="text-gray-400 hover:text-red-600 p-1 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>
