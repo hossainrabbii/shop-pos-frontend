@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -26,10 +26,13 @@ import {
 import { ProductFormData } from "../product.validation";
 import ProductModal from "./PorudctModal";
 
+type ProductStatusFilter = "active" | "inactive";
+
 export default function ProductsClient() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>("active");
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -60,7 +63,12 @@ export default function ProductsClient() {
         router.replace("/me");
         return;
       }
-      setActiveShopId(currentShopId);
+      setActiveShopId((prev) => {
+        if (prev !== currentShopId) {
+          setStatusFilter("active");
+        }
+        return currentShopId;
+      });
     };
 
     syncShopId();
@@ -114,6 +122,23 @@ export default function ProductsClient() {
     }
   }, [activeShopId, loadData]);
 
+  const activeCount = useMemo(
+    () => products.filter((prod) => prod.isActive).length,
+    [products],
+  );
+  const inactiveCount = useMemo(
+    () => products.filter((prod) => !prod.isActive).length,
+    [products],
+  );
+
+  const visibleProducts = useMemo(
+    () =>
+      products.filter((prod) =>
+        statusFilter === "active" ? prod.isActive : !prod.isActive,
+      ),
+    [products, statusFilter],
+  );
+
   const handleFormSubmit = async (data: ProductFormData) => {
     setIsSubmitting(true);
     try {
@@ -157,6 +182,8 @@ export default function ProductsClient() {
     }
   };
 
+  const isShowingInactive = statusFilter === "inactive";
+
   return (
     <div className="space-y-6">
       <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -181,6 +208,45 @@ export default function ProductsClient() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Status Filter Switch Bar */}
+        <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            Showing{" "}
+            <span className="font-semibold text-slate-900">
+              {isShowingInactive ? "Inactive" : "Active"}
+            </span>{" "}
+            products ({visibleProducts.length})
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isShowingInactive}
+            onClick={() =>
+              setStatusFilter((prev) =>
+                prev === "active" ? "inactive" : "active",
+              )
+            }
+            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            <span>Show Inactive</span>
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                isShowingInactive ? "bg-[#0B132B]" : "bg-slate-200"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  isShowingInactive ? "translate-x-4.5" : "translate-x-1"
+                }`}
+              />
+            </span>
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+              {isShowingInactive ? inactiveCount : activeCount}
+            </span>
+          </button>
+        </div>
+
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -188,11 +254,18 @@ export default function ProductsClient() {
               Fetching product catalog...
             </p>
           </div>
-        ) : products.length === 0 ? (
+        ) : visibleProducts.length === 0 ? (
           <div className="text-center py-16 space-y-2">
             <AlertCircle className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm font-semibold text-slate-700">
-              No products found
+              {isShowingInactive
+                ? "No inactive products found"
+                : "No active products found"}
+            </p>
+            <p className="text-xs text-slate-400">
+              {isShowingInactive
+                ? "All products in this shop are currently active."
+                : "Add a product or toggle Show Inactive to review archived items."}
             </p>
           </div>
         ) : (
@@ -211,7 +284,7 @@ export default function ProductsClient() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {products.map((prod) => {
+                  {visibleProducts.map((prod) => {
                     const isLowStock = prod.quantity <= prod.lowStockThreshold;
                     return (
                       <tr
@@ -298,7 +371,7 @@ export default function ProductsClient() {
 
             {/* Mobile Card View */}
             <div className="block md:hidden divide-y divide-slate-100">
-              {products.map((prod) => (
+              {visibleProducts.map((prod) => (
                 <div key={prod._id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between">
                     <div>
@@ -373,7 +446,7 @@ export default function ProductsClient() {
         )}
       </div>
 
-      <ProductModal      
+      <ProductModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleFormSubmit}

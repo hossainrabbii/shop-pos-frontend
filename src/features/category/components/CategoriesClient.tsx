@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -24,9 +24,12 @@ import {
   updateCategory,
 } from "../category.service";
 
+type CategoryStatusFilter = "active" | "inactive";
+
 export default function CategoriesClient() {
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
+  const [statusFilter, setStatusFilter] = useState<CategoryStatusFilter>("active");
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -69,7 +72,12 @@ export default function CategoriesClient() {
         router.replace("/me");
         return;
       }
-      setActiveShopId(currentShopId);
+      setActiveShopId((prev) => {
+        if (prev !== currentShopId) {
+          setStatusFilter("active");
+        }
+        return currentShopId;
+      });
     };
 
     syncShopId();
@@ -117,6 +125,23 @@ export default function CategoriesClient() {
       fetchCategories();
     }
   }, [activeShopId, fetchCategories]);
+
+  const activeCount = useMemo(
+    () => categories.filter((cat) => cat.isActive).length,
+    [categories],
+  );
+  const inactiveCount = useMemo(
+    () => categories.filter((cat) => !cat.isActive).length,
+    [categories],
+  );
+
+  const visibleCategories = useMemo(
+    () =>
+      categories.filter((cat) =>
+        statusFilter === "active" ? cat.isActive : !cat.isActive,
+      ),
+    [categories, statusFilter],
+  );
 
   // Open Modal for Create or Edit
   const handleOpenModal = (category?: Category) => {
@@ -194,6 +219,8 @@ export default function CategoriesClient() {
     }
   };
 
+  const isShowingInactive = statusFilter === "inactive";
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -217,6 +244,45 @@ export default function CategoriesClient() {
 
       {/* Categories Responsive View */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Status Filter Switch Bar */}
+        <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            Showing{" "}
+            <span className="font-semibold text-slate-900">
+              {isShowingInactive ? "Inactive" : "Active"}
+            </span>{" "}
+            categories ({visibleCategories.length})
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isShowingInactive}
+            onClick={() =>
+              setStatusFilter((prev) =>
+                prev === "active" ? "inactive" : "active",
+              )
+            }
+            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+          >
+            <span>Show Inactive</span>
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                isShowingInactive ? "bg-[#0B132B]" : "bg-slate-200"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  isShowingInactive ? "translate-x-4.5" : "translate-x-1"
+                }`}
+              />
+            </span>
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+              {isShowingInactive ? inactiveCount : activeCount}
+            </span>
+          </button>
+        </div>
+
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -224,14 +290,18 @@ export default function CategoriesClient() {
               Fetching category list...
             </p>
           </div>
-        ) : categories.length === 0 ? (
+        ) : visibleCategories.length === 0 ? (
           <div className="text-center py-16 space-y-2">
             <AlertCircle className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm font-semibold text-slate-700">
-              No categories found
+              {isShowingInactive
+                ? "No inactive categories found"
+                : "No active categories found"}
             </p>
             <p className="text-xs text-slate-400">
-              Get started by creating your first catalog category.
+              {isShowingInactive
+                ? "All categories are currently active."
+                : "Get started by creating your first catalog category or toggle Show Inactive."}
             </p>
           </div>
         ) : (
@@ -248,7 +318,7 @@ export default function CategoriesClient() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {categories.map((cat) => (
+                  {visibleCategories.map((cat) => (
                     <tr
                       key={cat._id}
                       className="hover:bg-slate-50/80 transition"
@@ -306,7 +376,7 @@ export default function CategoriesClient() {
 
             {/* Mobile Card Layout View */}
             <div className="block md:hidden divide-y divide-slate-100">
-              {categories.map((cat) => (
+              {visibleCategories.map((cat) => (
                 <div
                   key={cat._id}
                   className="p-4 space-y-3 hover:bg-slate-50/50 transition"
