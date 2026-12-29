@@ -18,7 +18,7 @@ import CustomerSection from "@/features/sale/components/CustomerSection";
 import ProductItemsSection from "@/features/sale/components/ProductItemsSection";
 import PaymentSummarySection from "@/features/sale/components/PaymentSummarySection";
 
-import { fetchProducts } from "@/features/product/product.service";
+import { createProduct, fetchProducts } from "@/features/product/product.service";
 import { downloadDraftPDF } from "../utils/downloadDraftCostPDF";
 import { IShop } from "@/features/shop/shop.type";
 import { fetchActiveShop } from "@/features/shop/shop.service";
@@ -42,7 +42,7 @@ const DEFAULT_SALE_VALUES: SaleFormValues = {
     {
       productId: "",
       quantity: 1,
-      warrantyMonths: undefined,
+      warrantyMonths: 0,
     },
   ],
   warrantyConditions: [],
@@ -72,6 +72,19 @@ export default function CreateSaleClient() {
   const [conditionInput, setConditionInput] = useState("");
   const [warrantyConditions, setWarrantyConditions] = useState<string[]>([]);
 
+  // Inline custom product creator state (persisted to DB)
+  const [showCustomProductBox, setShowCustomProductBox] = useState(false);
+  const [isCreatingCustomProduct, setIsCreatingCustomProduct] = useState(false);
+  const [customProduct, setCustomProduct] = useState({
+    name: "",
+    sku: "",
+    categoryId: "",
+    sellingPrice: "",
+    purchasePrice: "",
+    quantity: "1",
+    warrantyMonths: "0",
+  });
+
   // Used when Draft PDF is clicked before the draft receipt
   // has finished rendering.
   const [shouldDownloadDraft, setShouldDownloadDraft] = useState(false);
@@ -91,6 +104,7 @@ export default function CreateSaleClient() {
           setWarrantyConditions([]);
           setShowConditionsBox(false);
           setConditionInput("");
+          setShowCustomProductBox(false);
         }
         return currentShopId;
       });
@@ -161,7 +175,7 @@ export default function CreateSaleClient() {
   };
 
   // ---------------------------------------------------------
-  // Fetch products & active shop info
+  // Fetch products & active shop info (keep inactive items in list)
   // ---------------------------------------------------------
 
   useEffect(() => {
@@ -204,11 +218,101 @@ export default function CreateSaleClient() {
     defaultValues: DEFAULT_SALE_VALUES,
   });
 
-  const { handleSubmit, watch, reset } = methods;
+  const { handleSubmit, watch, reset, getValues, setValue } = methods;
 
   const watchedItems = watch("items") || [];
   const watchedDiscount = watch("discount") || 0;
   const watchedPaidAmount = watch("paidAmount") || 0;
+
+  // ---------------------------------------------------------
+  // Create custom product in DB and add to current sale
+  // ---------------------------------------------------------
+
+  const handleCreateCustomProduct = async () => {
+    const name = customProduct.name.trim();
+    const sellingPrice = Number(customProduct.sellingPrice);
+    const purchasePrice = Number(customProduct.purchasePrice || 0);
+    const quantity = Math.max(1, Number(customProduct.quantity || 1));
+    const warrantyMonths = Math.max(0, Number(customProduct.warrantyMonths || 0));
+
+    if (!name) {
+      toast.error("Custom product name is required.");
+      return;
+    }
+    if (Number.isNaN(sellingPrice) || sellingPrice < 0) {
+      toast.error("Please enter a valid selling price.");
+      return;
+    }
+    if (Number.isNaN(purchasePrice) || purchasePrice < 0) {
+      toast.error("Please enter a valid purchase cost.");
+      return;
+    }
+
+    try {
+      setIsCreatingCustomProduct(true);
+
+      const generatedSku =
+        customProduct.sku.trim() || `CUSTOM-${Date.now().toString().slice(-6)}`;
+
+      const payload: Record<string, unknown> = {
+        name,
+        sku: generatedSku,
+        sellingPrice,
+        purchasePrice,
+        quantity,
+        lowStockThreshold: 0,
+        isActive: true,
+      };
+
+      if (customProduct.categoryId.trim()) {
+        payload.categoryId = customProduct.categoryId.trim();
+      }
+
+      const res = await createProduct(payload as any);
+      const createdProduct: Product | undefined = res?.data;
+
+      if (!createdProduct?._id) {
+        toast.error(res?.message || "Could not save custom product.");
+        return;
+      }
+
+      setProducts((prev) => [createdProduct, ...prev]);
+
+      const currentItems = getValues("items") || [];
+      const emptyIndex = currentItems.findIndex((item) => !item.productId);
+      const nextItem = {
+        productId: createdProduct._id,
+        quantity,
+        warrantyMonths,
+      };
+
+      if (emptyIndex >= 0) {
+        const updated = [...currentItems];
+        updated[emptyIndex] = nextItem;
+        setValue("items", updated, { shouldValidate: true });
+      } else {
+        setValue("items", [...currentItems, nextItem], {
+          shouldValidate: true,
+        });
+      }
+
+      toast.success(`"${createdProduct.name}" saved to catalog and added.`);
+      setCustomProduct({
+        name: "",
+        sku: "",
+        categoryId: "",
+        sellingPrice: "",
+        purchasePrice: "",
+        quantity: "1",
+        warrantyMonths: "0",
+      });
+      setShowCustomProductBox(false);
+    } catch (error) {
+      handleApiError(error, "Failed to save custom product");
+    } finally {
+      setIsCreatingCustomProduct(false);
+    }
+  };
 
   // ---------------------------------------------------------
   // Calculate subtotal
@@ -255,7 +359,7 @@ export default function CreateSaleClient() {
           productName: product.name,
           quantity,
           unitPrice,
-          warrantyMonths: item.warrantyMonths,
+          warrantyMonths: item.warrantyMonths ?? 0,
           subtotal: unitPrice * quantity,
         };
       })
@@ -267,14 +371,12 @@ export default function CreateSaleClient() {
       setIsGeneratingDraft(true);
       const draftItems = buildDraftItems();
 
-      // No products selected
       if (draftItems.length === 0) {
         toast.error("Please add at least one product.");
         setShouldDownloadDraft(false);
         return;
       }
 
-      // Shop information is required
       if (!shopInfo) {
         toast.error("Shop information is not available. Please try again.");
         setShouldDownloadDraft(false);
@@ -345,20 +447,14 @@ export default function CreateSaleClient() {
     }
 
     let intervalId: ReturnType<typeof setInterval> | null = null;
-
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
     const checkForReceipt = () => {
       const receiptElement = document.getElementById("draft-receipt");
 
       if (receiptElement) {
-        if (intervalId) {
-          clearInterval(intervalId);
-        }
-
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-        }
+        if (intervalId) clearInterval(intervalId);
+        if (timeoutId) clearTimeout(timeoutId);
 
         setShouldDownloadDraft(false);
 
@@ -372,32 +468,19 @@ export default function CreateSaleClient() {
       return false;
     };
 
-    if (checkForReceipt()) {
-      return;
-    }
+    if (checkForReceipt()) return;
 
-    intervalId = setInterval(() => {
-      checkForReceipt();
-    }, 100);
+    intervalId = setInterval(checkForReceipt, 100);
 
     timeoutId = setTimeout(() => {
-      if (intervalId) {
-        clearInterval(intervalId);
-      }
-
+      if (intervalId) clearInterval(intervalId);
       setShouldDownloadDraft(false);
-
       toast.error("Draft receipt took too long to load. Please try again.");
     }, 5000);
 
     return () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-      }
-
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-      }
+      if (intervalId) clearInterval(intervalId);
+      if (timeoutId) clearTimeout(timeoutId);
     };
   }, [isDraftView, shouldDownloadDraft, generateDraftPDF]);
 
@@ -406,11 +489,20 @@ export default function CreateSaleClient() {
   // ---------------------------------------------------------
 
   const onSubmit = async (data: SaleFormValues) => {
+    const hasInactiveSelection = data.items.some((item) => {
+      const prod = products.find((p) => p._id === item.productId);
+      return prod && prod.isActive === false;
+    });
+
+    if (hasInactiveSelection) {
+      toast.error("Inactive products cannot be selected for a sale.");
+      return;
+    }
+
     if (data.discount > maximumDiscount) {
       toast.error(
         `Discount cannot exceed BDT ${maximumDiscount.toLocaleString()}. This discount would result in a loss.`,
       );
-
       return;
     }
 
@@ -434,31 +526,18 @@ export default function CreateSaleClient() {
 
       const payload = {
         customer: data.customer,
-
         items: data.items.map((item) => ({
           productId: item.productId,
-
           quantity: item.quantity,
-
-          ...(item.warrantyMonths !== undefined && item.warrantyMonths > 0
-            ? {
-                warrantyMonths: item.warrantyMonths,
-              }
-            : {}),
+          warrantyMonths: item.warrantyMonths ?? 0,
         })),
-
         ...(cleanedConditions.length > 0
           ? { warrantyConditions: cleanedConditions }
           : {}),
-
         discount: data.discount || 0,
-
         paidAmount: data.paidAmount,
-
         ...(data.dueCommitmentMonths !== undefined
-          ? {
-              dueCommitmentMonths: data.dueCommitmentMonths,
-            }
+          ? { dueCommitmentMonths: data.dueCommitmentMonths }
           : {}),
       };
 
@@ -466,11 +545,8 @@ export default function CreateSaleClient() {
 
       if (response?.success) {
         toast.success(response?.message || "Sale created successfully!");
-
         setReceiptData(response.data);
-
         setIsCompleted(true);
-
         reset(DEFAULT_SALE_VALUES);
         setWarrantyConditions([]);
         setConditionInput("");
@@ -510,20 +586,16 @@ export default function CreateSaleClient() {
     const draftItems = watchedItems
       .map((item) => {
         const product = products.find((p) => p._id === item.productId);
-
-        if (!product) {
-          return null;
-        }
+        if (!product) return null;
 
         const quantity = item.quantity || 1;
-
         const unitPrice = product.sellingPrice || 0;
 
         return {
           productName: product.name,
           quantity,
           unitPrice,
-          warrantyMonths: item.warrantyMonths,
+          warrantyMonths: item.warrantyMonths ?? 0,
           subtotal: unitPrice * quantity,
         };
       })
@@ -559,7 +631,6 @@ export default function CreateSaleClient() {
     <div className="max-w-7xl mx-auto p-6 bg-gray-50 min-h-screen font-sans">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">New Sale</h1>
-
         <p className="text-sm text-gray-500">
           Add customer details, products and payment to generate an invoice.
         </p>
@@ -579,6 +650,155 @@ export default function CreateSaleClient() {
               products={products}
               isLoadingProducts={isLoadingProducts}
             />
+
+            {/* Quick Custom Product (Saved to DB) */}
+            <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-gray-900">
+                    Custom Product
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Save an unlisted item to your catalog and add it directly to
+                    this invoice.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowCustomProductBox((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  {showCustomProductBox ? "Hide" : "Add Custom Product"}
+                </button>
+              </div>
+
+              {showCustomProductBox && (
+                <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Product Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={customProduct.name}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          name: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g., Custom Power Cable"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      SKU (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customProduct.sku}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          sku: e.target.value,
+                        }))
+                      }
+                      placeholder="Auto-generated"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Qty
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={customProduct.quantity}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          quantity: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Selling Price (৳) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customProduct.sellingPrice}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          sellingPrice: e.target.value,
+                        }))
+                      }
+                      placeholder="0"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Purchase Cost (৳)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customProduct.purchasePrice}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          purchasePrice: e.target.value,
+                        }))
+                      }
+                      placeholder="0"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">
+                      Warranty (Months)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customProduct.warrantyMonths}
+                      onChange={(e) =>
+                        setCustomProduct((prev) => ({
+                          ...prev,
+                          warrantyMonths: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-900/10"
+                    />
+                  </div>
+
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={handleCreateCustomProduct}
+                      disabled={isCreatingCustomProduct}
+                      className="w-full px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 disabled:opacity-60 transition cursor-pointer"
+                    >
+                      {isCreatingCustomProduct ? "Saving..." : "Save & Add"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
 
             {/* Warranty Conditions / Limitations (Optional per sale) */}
             <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
@@ -610,7 +830,6 @@ export default function CreateSaleClient() {
 
               {(showConditionsBox || warrantyConditions.length > 0) && (
                 <div className="mt-4 space-y-3 pt-4 border-t border-gray-100">
-                  {/* Quick presets */}
                   <div className="flex flex-wrap gap-1.5">
                     {WARRANTY_PRESETS.map((preset) => {
                       const alreadyAdded = warrantyConditions.some(
@@ -630,7 +849,6 @@ export default function CreateSaleClient() {
                     })}
                   </div>
 
-                  {/* Custom condition input */}
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -655,7 +873,6 @@ export default function CreateSaleClient() {
                     </button>
                   </div>
 
-                  {/* Added conditions list */}
                   {warrantyConditions.length > 0 && (
                     <ol className="space-y-2 list-decimal list-inside">
                       {warrantyConditions.map((condition, index) => (
